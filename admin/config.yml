@@ -11,6 +11,86 @@ media_processing:
 site_url: https://www.assurintellec.in
 display_url: https://www.assurintellec.in
 collections:
+- label: Homepage Advertisements
+  name: homepage_advertisements
+  files:
+  - label: Advertisement Slider Settings
+    name: advertisement_settings
+    file: content/home-advertisements.json
+    format: json
+    fields:
+    - label: Show Advertisement Section
+      name: enabled
+      widget: boolean
+      default: true
+      hint: Hide the entire section without deleting any photos.
+    - label: Optional Section Heading
+      name: heading
+      widget: string
+      required: false
+      hint: Leave blank for an image-only banner.
+    - label: Automatic Slideshow
+      name: autoplay
+      widget: boolean
+      default: true
+    - label: Seconds Between Photos
+      name: interval_seconds
+      widget: number
+      value_type: int
+      min: 1
+      max: 120
+      default: 5
+      hint: Default 5 seconds. Choose 1 to 120 seconds.
+    - label: Image Fit
+      name: image_fit
+      widget: select
+      default: contain
+      options:
+      - {label: Show complete photo (recommended), value: contain}
+      - {label: Fill the 16:9 frame (may crop), value: cover}
+    - label: Show Previous and Next Arrows
+      name: show_arrows
+      widget: boolean
+      default: true
+    - label: Show Slide Navigation Dots
+      name: show_dots
+      widget: boolean
+      default: true
+    - label: Advertisement Photos (up to 10)
+      name: slides
+      widget: list
+      required: false
+      min: 0
+      max: 10
+      summary: '{{fields.alt}}'
+      hint: Add 1 to 10 photos, drag to reorder, or disable individual photos. Recommended 1920 x 1080 or 1280 x 720 pixels. Disabled or empty slides do not appear.
+      fields:
+      - label: Show This Photo
+        name: enabled
+        widget: boolean
+        default: true
+      - label: Advertisement Photo (16:9)
+        name: image
+        widget: image
+        required: false
+        media_library:
+          config:
+            multiple: false
+      - label: Image Description / ALT Text
+        name: alt
+        widget: string
+        required: false
+        hint: Describe the advertisement accurately, including important text on the image.
+      - label: Clickable Destination URL (optional)
+        name: link
+        widget: string
+        required: false
+        hint: Enter an HTTPS website address or a page path such as /contact.html.
+      - label: Open Link in New Tab
+        name: new_tab
+        widget: boolean
+        default: false
+        required: false
 - label: Site Settings
   name: site_settings
   files:

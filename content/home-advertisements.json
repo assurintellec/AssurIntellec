@@ -1,0 +1,10 @@
+{
+  "enabled": true,
+  "heading": "",
+  "autoplay": true,
+  "interval_seconds": 5,
+  "image_fit": "contain",
+  "show_arrows": true,
+  "show_dots": true,
+  "slides": []
+}
