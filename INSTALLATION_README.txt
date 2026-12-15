@@ -1,14 +1,14 @@
-ASSURINTELLEC — RESIDENT FORMULA ANIMATED FOOTER UPDATE
+ASSURINTELLEC — FINAL RESIDENT FORMULA SOFT-EDGE CONTINUOUS FOOTER ANIMATION
 
-Merge-only update for the previously supplied AssurIntellec SEO + Official RF Logo version.
+Merge-only update for the previously supplied animated footer package.
 
-1. In GitHub Desktop select AssurIntellec, main. Fetch origin and Pull origin if available, to retain your published Decap Turbo changes.
-2. Extract this ZIP in a separate folder. Copy its assets folder, videos folder, and seo-engine.mjs into your existing repository root. Merge the folders and replace the three code files when asked. Do NOT delete any other media or settings files. Do not copy the ZIP itself into the repository.
-3. Review changes in GitHub Desktop: assets/site.js, assets/site.css, seo-engine.mjs, and videos/resident-formula-footer-animation.mp4.
-4. Commit to main and Push origin; confirm successful Cloudflare deployment.
-5. Open https://www.assurintellec.in/ in incognito, scroll down to Our associated brand. The forest-background animation should play silently and loop when visible. Click the video or linked text to open https://www.residentformula.com/ in a new tab. Test the separate Pause/Play animation button. Repeat on a service page and mobile.
-6. If playback is unavailable, the existing static logo remains visible. Reduced-motion preferences suppress autoplay and display the logo. The video pauses when the footer is outside the viewport or the tab is hidden.
+1. In GitHub Desktop select AssurIntellec, main. Fetch origin and Pull origin if available. Review any local changes first.
+2. Extract this ZIP separately. Copy assets/, videos/ and seo-engine.mjs into the existing repository root. Merge folders and replace matching files. Do not delete existing assets or copy the ZIP itself into the repository.
+3. Review changes in GitHub Desktop, commit to main, Push origin and confirm successful Cloudflare deployment.
+4. Open https://www.assurintellec.in/ in an incognito window. Scroll to the associated brand footer. The video should play silently in a continuous loop, without a pause/play button or hard border. Its four edges fade to the actual footer background. Click the video or link to visit Resident Formula in a new tab. Repeat on mobile.
 
-No content/site.json, content/services.json, admin/config.yml, sitemap.xml or robots.txt is replaced. The Decap brand visibility, logo fallback, link, name and description remain editable as before. The new animation file is fixed in this patch; its source is not an added Decap field. Static server-rendered footer retains the original image and link for crawlers and no-JavaScript visitors. Cache version of shared site.js/site.css is updated by the SEO Worker for public routes.
+Playback begins automatically when the footer is rendered, rather than waiting for scrolling. The code no longer pauses video when it leaves the viewport or when the tab is hidden. Browsers may still suspend video to conserve power or enforce autoplay policies. Reduced-motion settings and failed autoplay retain the static logo. Removing the on-page pause button may affect compliance with WCAG 2.2.2 for continuously moving content; this package does not claim accessibility conformance.
 
-Original video image stream copied without re-encoding, no crop or watermark change. Audio removed; MP4 optimized for progressive loading. Existing SEO regression tests 4/4 passed; JS syntax checks passed. Browser playback could not be verified in the test environment (browser navigation was blocked); verify live after deployment. Existing repository modifications newer than the supplied files are not available here; review changes before replacing code.
+The previous silent MP4 is retained unchanged. The feather effect is CSS-based, with no cropping or re-encoding. No CMS JSON, admin/config.yml, sitemap.xml or robots.txt files are replaced. Existing logo fallback, brand visibility, link and description settings remain editable. The server-rendered static footer and SEO functionality are retained. Shared asset cache version bumped to 20261215-rf-soft-loop.
+
+Validation: JavaScript syntax checks passed, all four SEO regression tests passed, and mocked DOM tests passed for playback initialization, link, no pause control, reduced motion, and fallback. Actual browser playback and visual appearance could not be tested because local browser navigation was blocked. Verify on the deployed website. If you have edited the same code files since the previous animated footer package, merge those edits before replacing them.

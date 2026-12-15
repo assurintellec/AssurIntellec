@@ -311,50 +311,41 @@ function relatedBrandMarkup(site) {
   const href=safeMediaHref(b.url||'https://www.residentformula.com/')||'https://www.residentformula.com/';
   const image=normalizeAsset(b.logo||'/images/brands/resident-formula.webp');
   const name=b.name||'Resident Formula';
-  return `<section class="related-brand" aria-label="${escapeHtml(b.heading||'Our associated brand')}"><h4>${escapeHtml(b.heading||'Our associated brand')}</h4><a class="related-brand-link" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer"><span class="related-brand-media"><img class="related-brand-poster" src="${escapeHtml(image)}" width="240" height="240" loading="lazy" alt="${escapeHtml(name)} logo"><video class="related-brand-video" data-src="/videos/resident-formula-footer-animation.mp4" width="1280" height="720" muted loop playsinline preload="none" aria-hidden="true"></video></span><span>${escapeHtml(name)} — ${escapeHtml(b.link_label||'Visit official website')} ↗</span></a><button class="related-brand-motion" type="button" hidden>Pause animation</button><p>${escapeHtml(b.description||'A cosmetics and personal care brand. Naturally Pure, Scientifically Advanced.')}</p></section>`;
+  return `<section class="related-brand" aria-label="${escapeHtml(b.heading||'Our associated brand')}"><h4>${escapeHtml(b.heading||'Our associated brand')}</h4><a class="related-brand-link" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer"><span class="related-brand-media"><img class="related-brand-poster" src="${escapeHtml(image)}" width="240" height="240" loading="lazy" alt="${escapeHtml(name)} logo"><video class="related-brand-video" data-src="/videos/resident-formula-footer-animation.mp4" width="1280" height="720" autoplay muted loop playsinline preload="auto" aria-hidden="true"></video></span><span>${escapeHtml(name)} — ${escapeHtml(b.link_label||'Visit official website')} ↗</span></a><p>${escapeHtml(b.description||'A cosmetics and personal care brand. Naturally Pure, Scientifically Advanced.')}</p></section>`;
 }
 
-// Load and play the associated brand video only near the footer.
+// Autoplay and loop the associated brand animation without a visible control.
+// Preserve the static logo when autoplay is unavailable or reduced motion is requested.
 function initRelatedBrandAnimation(holder) {
   const video=holder.querySelector('.related-brand-video');
   if(!video)return;
   const stage=video.closest('.related-brand-media');
-  const button=holder.querySelector('.related-brand-motion');
   const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
-  let visible=false, userPaused=false, failed=false;
+  let failed=false;
   video.muted=true;
   video.defaultMuted=true;
   video.playsInline=true;
-  function updateButton(){
-    button.hidden=failed||motion.matches||!video.getAttribute('src');
-    button.textContent=userPaused?'Play animation':'Pause animation';
-  }
+  video.loop=true;
   function update(){
-    if(failed||motion.matches||!visible||document.hidden||userPaused){
+    if(motion.matches){
       video.pause();
-      if(motion.matches)stage.classList.remove('is-playing');
-      updateButton();
+      stage.classList.remove('is-playing');
       return;
     }
+    if(failed)return;
     if(!video.getAttribute('src'))video.src=video.dataset.src;
-    updateButton();
     video.play().catch(()=>{
-      // Browser autoplay restrictions: the logo remains visible and play is manual.
-      if(!visible||document.hidden||motion.matches)return;
-      userPaused=true;
-      updateButton();
+      // Keep the official static logo if browser policy prevents autoplay.
+      if(video.paused)stage.classList.remove('is-playing');
     });
   }
   video.addEventListener('playing',()=>{if(!motion.matches)stage.classList.add('is-playing');});
-  video.addEventListener('error',()=>{failed=true;stage.classList.remove('is-playing');updateButton();});
-  button.addEventListener('click',()=>{userPaused=!userPaused;update();});
+  video.addEventListener('error',()=>{failed=true;stage.classList.remove('is-playing');});
   if(motion.addEventListener)motion.addEventListener('change',update);
   else if(motion.addListener)motion.addListener(update);
-  document.addEventListener('visibilitychange',update);
-  if('IntersectionObserver' in window){
-    const observer=new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;update();},{threshold:0.1});
-    observer.observe(stage);
-  }else{visible=true;update();}
+  // Retry on return to the page if the browser suspended media itself.
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)update();});
+  update();
 }
 
 function renderFooter(site, services) {

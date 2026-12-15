@@ -1424,12 +1424,22 @@ html:not([data-home-service-text-hover-zoom="true"]) body[data-page="home"] #ser
 .seo-static-nav{display:flex;flex-wrap:wrap;gap:16px;padding:18px 5%;background:#fff;color:#0b1f3a}
 .seo-static-content p,.seo-static-content li{white-space:pre-line;line-height:1.65}.seo-static-content h2{margin-top:1em}.seo-static-footer{padding:24px;color:inherit}.seo-static-footer a{color:inherit}
 
-/* Resident Formula footer animation — preserve full forest-background frame. */
-.related-brand-media{position:relative;display:grid;place-items:center;width:min(340px,80vw);aspect-ratio:16/9;overflow:hidden;background:#fff;border:1px solid #e3d7b5;border-radius:12px;box-sizing:border-box}
-.related-brand-link .related-brand-poster{width:100%;height:100%;max-width:none;min-height:0;min-width:0;position:absolute;inset:0;padding:4px;border:0;border-radius:0;object-fit:contain;outline:none}
-.related-brand-video{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:contain;pointer-events:none;opacity:0;background:#fff}
+/* Resident Formula footer animation — feather all four edges into the footer.
+   Transparent edge mask follows the current footer background, with no white frame. */
+.related-brand-media{position:relative;display:grid;place-items:center;width:min(340px,80vw);aspect-ratio:16/9;overflow:hidden;background:transparent;border:0;border-radius:0;box-sizing:border-box}
+.related-brand-link .related-brand-poster{width:100%;height:100%;max-width:none;min-height:0;min-width:0;position:absolute;inset:0;padding:4px;border:0;border-radius:10px;object-fit:contain;outline:none}
+.related-brand-video{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:contain;pointer-events:none;opacity:0;background:transparent;
+  -webkit-mask-image:linear-gradient(to right,transparent 0%,#000 13%,#000 87%,transparent 100%),linear-gradient(to bottom,transparent 0%,#000 16%,#000 84%,transparent 100%);
+  -webkit-mask-composite:source-in;
+  mask-image:linear-gradient(to right,transparent 0%,#000 13%,#000 87%,transparent 100%),linear-gradient(to bottom,transparent 0%,#000 16%,#000 84%,transparent 100%);
+  mask-composite:intersect;
+  mask-repeat:no-repeat;
+}
 .related-brand-media.is-playing .related-brand-video{opacity:1}
-.related-brand-link:hover .related-brand-media,.related-brand-link:focus-visible .related-brand-media{outline:2px solid #cba75a;outline-offset:3px}
-.related-brand-motion{display:block;margin:8px auto 0;padding:4px 10px;font:inherit;font-size:.75rem;line-height:1.4;color:inherit;background:transparent;border:1px solid currentColor;border-radius:5px;cursor:pointer}
-.related-brand-motion[hidden]{display:none!important}
-@media (prefers-reduced-motion:reduce){.related-brand-video{display:none!important}.related-brand-motion{display:none!important}}
+.related-brand-media.is-playing .related-brand-poster{visibility:hidden}
+/* Keep a visible keyboard focus indicator without a permanent video frame. */
+.related-brand-link:focus-visible{outline:2px solid #cba75a;outline-offset:5px;border-radius:4px}
+@supports not ((mask-composite:intersect) or (-webkit-mask-composite:source-in)){
+  .related-brand-media.is-playing::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(to right,var(--footer-bg,#000),transparent 13%,transparent 87%,var(--footer-bg,#000)),linear-gradient(to bottom,var(--footer-bg,#000),transparent 16%,transparent 84%,var(--footer-bg,#000))}
+}
+@media (prefers-reduced-motion:reduce){.related-brand-video{display:none!important}.related-brand-media .related-brand-poster{visibility:visible!important}}
