@@ -1,8 +1,5 @@
 {
   "contact": {
-    "enquiry_success_whatsapp_enabled": true,
-    "enquiry_success_whatsapp_label": "Send on WhatsApp",
-    "enquiry_success_whatsapp_note": "Your enquiry opens in WhatsApp. Tap Send there to start the conversation.",
     "enquiry_success_title": "Thank You, {name}!",
     "whatsapp_prefill_template": "New AssurIntellec™ website enquiry\nName: {name}\nCompany: {company}\nEmail: {email}\nPhone: {phone}\nRequirement: {service}\nMessage: {message}",
     "form_message_placeholder": "Describe your requirement...",
@@ -14,6 +11,7 @@
     "phone_label": "Office No.",
     "mobile_phone_label": "Mobile No.",
     "map_embed_url": "https://www.google.com/maps?q=478%2C%20Surbhi%20The%20Royal%20Town%2C%20Navagam%2C%20Kamrej%2C%20Surat-394185&output=embed",
+    "enquiry_success_whatsapp_note": "Your enquiry opens in WhatsApp. Tap Send there to start the conversation.",
     "form_phone_placeholder": "+91",
     "whatsapp_label": "WhatsApp",
     "page_title": "Contact Us",
@@ -21,6 +19,7 @@
     "service_contact_label": "Contact",
     "address_country": "India",
     "page_description": "Tell us about your pharmaceutical, life-sciences, scientific, engineering or advisory requirement.",
+    "enquiry_success_whatsapp_enabled": true,
     "form_button": "Send Enquiry",
     "map_link_url": "https://maps.app.goo.gl/odtcDeFHNiY28CH59",
     "location_title": "Our Location",
@@ -62,6 +61,7 @@
     "enquiry_success_closing": "A confirmation message has been sent to your email. We look forward to speaking with you.",
     "form_title": "Send an enquiry",
     "website_display": "www.assurintellec.in",
+    "enquiry_success_whatsapp_label": "Send on WhatsApp",
     "address_region": "Gujarat"
   },
   "animation_options": {
@@ -1113,6 +1113,24 @@
     "instagram_viewer": "Instagram audio on/off controls were removed. The homepage Reel viewer is configured to show the video area only; profile/caption/comment areas are visually cropped by the viewer."
   },
   "brand_subtitle": "Pharmaceutical & Life Sciences Solutions.",
+  "enquiry_popup": {
+    "enabled": true,
+    "delay_seconds": 180,
+    "eyebrow": "LET’S CONNECT",
+    "title": "How can we help your business?",
+    "description": "Share your requirement and our team will get in touch.",
+    "close_label": "Close enquiry form"
+  },
+  "related_brand": {
+    "enabled": true,
+    "heading": "Our associated brand",
+    "name": "Resident Formula",
+    "url": "https://www.residentformula.com/",
+    "logo": "/images/brands/resident-formula.webp",
+    "description": "A cosmetics and personal care brand. Naturally Pure, Scientifically Advanced.",
+    "link_label": "Visit official website",
+    "target_keywords": "Resident Formula\nResident Formula cosmetics\nResident Formula skincare\nscience-based cosmetics\npremium personal care\nnatural skincare\nAyurvedic-inspired cosmetics\nworld class cosmetics\ncosmetics brand India\nbeauty and personal care India"
+  },
   "navigation": {
     "home": "Home",
     "about": "About Us",
@@ -1132,6 +1150,17 @@
     "menu_open_label": "Open navigation"
   },
   "custom_css": "",
+  "visitor_analytics": {
+    "require_consent": true,
+    "enabled": true,
+    "google_apps_script_url": "",
+    "decline_label": "No thanks",
+    "preferences_label": "Visitor privacy",
+    "notice": "Help us improve your experience. With your permission, we record pages and sections viewed, active time, IP address and approximate city/country. We do not record form entries.",
+    "collect_ip": true,
+    "heartbeat_seconds": 60,
+    "accept_label": "Allow insights"
+  },
   "why_us": {
     "eyebrow": "AssurIntellec™",
     "page_title": "Why Us",
@@ -1331,30 +1360,31 @@
     "copyright": "All rights reserved."
   },
   "seo": {
-    "title": "AssurIntellec™ | Pharmaceutical & Life Sciences Consulting",
-    "description": "AssurIntellec provides GMP engineering, pharmaceutical manufacturing coordination, research, laboratory technology, recruitment, trade and advisory support in India.",
-    "canonical_base": "https://www.assurintellec.in",
-    "logo_url": "https://www.assurintellec.in/favicon.png",
-    "target_keywords": "AssurIntellec\nAssurintellec consultancy\npharmaceutical consulting India\npharma consultants Gujarat\npharmaceutical consultancy Surat\nlife sciences consulting India\nGMP consulting\npharmaceutical engineering services\npharma manufacturing consultancy\npharmaceutical research support\npharmaceutical technology consultancy\npharma business advisory\npharma recruitment services\npharma sourcing support",
-    "about": {
-      "title": "About AssurIntellec | Pharmaceutical Consulting",
-      "description": "Learn about AssurIntellec, its pharmaceutical and life sciences expertise, scientific background and structured consulting approach.",
-      "target_keywords": "about AssurIntellec\npharmaceutical consulting company\npharmaceutics expertise\npharma scientific consultancy"
+    "contact": {
+      "title": "Contact AssurIntellec | Pharma Consulting Surat",
+      "description": "Contact AssurIntellec in Surat, Gujarat for pharmaceutical, scientific, engineering, manufacturing and business advisory enquiries.",
+      "target_keywords": "contact AssurIntellec\npharma consultancy Surat\npharma consultants Kamrej\npharma consulting Gujarat"
     },
-    "services": {
-      "title": "Pharmaceutical Consulting Services | AssurIntellec",
-      "description": "Explore seven pharmaceutical and life sciences service areas: GMP, advisory, recruitment, trade, equipment, research and manufacturing.",
-      "target_keywords": "pharmaceutical consulting services\nlife sciences services\npharma project support\npharma technical consulting"
+    "about": {
+      "title": "About AssurIntellec | Pharmaceutical & Life Sciences Consultancy",
+      "description": "Discover AssurIntellec, a pharmaceutical and life sciences consultancy in Gujarat, India, providing integrated technical, scientific and business solutions.",
+      "target_keywords": "AssurIntellec\nAbout AssurIntellec\nAssurIntellec consultancy\nPharmaceutical consultancy company\nPharmaceutical consulting company India\nLife sciences consultancy India\nPharmaceutical consultants Gujarat\nPharmaceutical consultancy Surat\nPharmaceutical consultancy Kamrej\nIntegrated pharmaceutical solutions\nPharmaceutical technical consultancy\nScientific consulting services\nPharmaceutical industry expertise\nPharmaceutical business solutions\nPharma project management consultancy\nPharmaceutical advisory company\nLife sciences advisory services\nPharmaceutical engineering consultancy\nPharmaceutical research consulting\nPharmaceutical industry consulting India",
+      "public_summary": "AssurIntellec is a pharmaceutical and life sciences consultancy based in Gujarat, India, providing integrated technical, scientific and strategic business support. Our service portfolio includes GMP engineering and compliance, pharmaceutical manufacturing coordination, scientific research, laboratory technologies, talent recruitment, life sciences trade and business advisory. We combine scientific understanding, structured planning and practical industry perspectives to support pharmaceutical and life sciences businesses."
     },
     "why_us": {
       "title": "Why AssurIntellec | Our Consulting Approach",
       "description": "Discover AssurIntellec’s technical focus, integrated thinking, structured approach and practical project support.",
       "target_keywords": "pharmaceutical technical consulting\nGMP focused project planning\nlife sciences advisory approach"
     },
-    "contact": {
-      "title": "Contact AssurIntellec | Pharma Consulting Surat",
-      "description": "Contact AssurIntellec in Surat, Gujarat for pharmaceutical, scientific, engineering, manufacturing and business advisory enquiries.",
-      "target_keywords": "contact AssurIntellec\npharma consultancy Surat\npharma consultants Kamrej\npharma consulting Gujarat"
+    "title": "AssurIntellec™ | Pharmaceutical & Life Sciences Consulting",
+    "target_keywords": "AssurIntellec\nAssurintellec consultancy\npharmaceutical consulting India\npharma consultants Gujarat\npharmaceutical consultancy Surat\nlife sciences consulting India\nGMP consulting\npharmaceutical engineering services\npharma manufacturing consultancy\npharmaceutical research support\npharmaceutical technology consultancy\npharma business advisory\npharma recruitment services\npharma sourcing support",
+    "logo_url": "https://www.assurintellec.in/favicon.png",
+    "canonical_base": "https://www.assurintellec.in",
+    "description": "AssurIntellec provides GMP engineering, pharmaceutical manufacturing coordination, research, laboratory technology, recruitment, trade and advisory support in India.",
+    "services": {
+      "title": "Pharmaceutical Consulting Services | AssurIntellec",
+      "description": "Explore seven pharmaceutical and life sciences service areas: GMP, advisory, recruitment, trade, equipment, research and manufacturing.",
+      "target_keywords": "pharmaceutical consulting services\nlife sciences services\npharma project support\npharma technical consulting"
     }
   },
   "media_assets": {
@@ -1577,34 +1607,5 @@
         "text": "Technical & commercial support"
       }
     ]
-  },
-  "enquiry_popup": {
-    "enabled": true,
-    "delay_seconds": 180,
-    "eyebrow": "LET’S CONNECT",
-    "title": "How can we help your business?",
-    "description": "Share your requirement and our team will get in touch.",
-    "close_label": "Close enquiry form"
-  },
-  "visitor_analytics": {
-    "enabled": true,
-    "require_consent": true,
-    "collect_ip": true,
-    "heartbeat_seconds": 60,
-    "google_apps_script_url": "",
-    "notice": "Help us improve your experience. With your permission, we record pages and sections viewed, active time, IP address and approximate city/country. We do not record form entries.",
-    "accept_label": "Allow insights",
-    "decline_label": "No thanks",
-    "preferences_label": "Visitor privacy"
-  },
-  "related_brand": {
-    "enabled": true,
-    "heading": "Our associated brand",
-    "name": "Resident Formula",
-    "url": "https://www.residentformula.com/",
-    "logo": "/images/brands/resident-formula.webp",
-    "description": "A cosmetics and personal care brand. Naturally Pure, Scientifically Advanced.",
-    "link_label": "Visit official website",
-    "target_keywords": "Resident Formula\nResident Formula cosmetics\nResident Formula skincare\nscience-based cosmetics\npremium personal care\nnatural skincare\nAyurvedic-inspired cosmetics\nworld class cosmetics\ncosmetics brand India\nbeauty and personal care India"
   }
 }
