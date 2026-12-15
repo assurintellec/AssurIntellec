@@ -6,5 +6,12 @@
   "image_fit": "contain",
   "show_arrows": true,
   "show_dots": true,
-  "slides": []
+  "slides": [
+    {
+      "enabled": true,
+      "new_tab": true,
+      "image": "/images/uploads/pharma-manufacturing-plant-for-sale.png",
+      "link": "https://www.instagram.com/reel/Dgb9_x0ttdp/?utm_source=ig_web_copy_link&lqvp=MzRlODBiNWFlZA==&avpt=MzRlODBiNWFlZA=="
+    }
+  ]
 }
