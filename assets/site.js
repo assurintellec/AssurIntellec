@@ -305,6 +305,15 @@ function telephoneHref(value) {
   return `+${digits}`;
 }
 
+function relatedBrandMarkup(site) {
+  const b=site.related_brand||{};
+  if(b.enabled===false)return '';
+  const href=safeMediaHref(b.url||'https://www.residentformula.com/')||'https://www.residentformula.com/';
+  const image=normalizeAsset(b.logo||'/images/brands/resident-formula.webp');
+  const name=b.name||'Resident Formula';
+  return `<section class="related-brand" aria-label="${escapeHtml(b.heading||'Our associated brand')}"><h4>${escapeHtml(b.heading||'Our associated brand')}</h4><a class="related-brand-link" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer"><img src="${escapeHtml(image)}" width="240" height="240" loading="lazy" alt="${escapeHtml(name)} logo"><span>${escapeHtml(name)} — ${escapeHtml(b.link_label||'Visit official website')} ↗</span></a><p>${escapeHtml(b.description||'A cosmetics and personal care brand. Naturally Pure, Scientifically Advanced.')}</p></section>`;
+}
+
 function renderFooter(site, services) {
   const f = site.footer || {};
   const n = site.navigation || {};
@@ -358,6 +367,7 @@ function renderFooter(site, services) {
           </div>
         </div>
         ${footerSocial}
+        ${relatedBrandMarkup(site)}
         <div class="footer-bottom">
           <p>© ${new Date().getFullYear()} ${escapeHtml(site.company_name || 'AssurIntellec™')}. ${escapeHtml(f.copyright || '')}</p>
           <div class="footer-bottom-right">
@@ -386,14 +396,15 @@ function renderWhatsApp(site) {
 }
 
 function updateMeta(site) {
-  document.title = document.body.dataset.page === 'unsubscribe' ? 'Unsubscribe | AssurIntellec™' : (site.seo?.title || site.company_name || 'AssurIntellec™');
+  const generated = document.querySelector('meta[name="assur-seo-generated"]');
+  if (!generated) document.title = document.body.dataset.page === 'unsubscribe' ? 'Unsubscribe | AssurIntellec™' : (site.seo?.title || site.company_name || 'AssurIntellec™');
 
   const meta = document.querySelector('meta[name="description"]');
-  if (meta) meta.content = site.seo?.description || '';
+  if (meta && !generated) meta.content = site.seo?.description || '';
 
   // Let the CMS-uploaded favicon drive the browser icon on every site page.
   const favicon = String(site.media_assets?.favicon || '').trim();
-  if (favicon) {
+  if (favicon && !generated) {
     document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]').forEach(link => {
       link.href = favicon;
     });
@@ -402,7 +413,7 @@ function updateMeta(site) {
   const canonical = document.querySelector('link[rel="canonical"]');
   const canonicalBase = String(site.seo?.canonical_base || '').trim().replace(/\/$/, '');
 
-  if (canonical && canonicalBase) {
+  if (canonical && canonicalBase && !generated) {
     const pageName = window.location.pathname.split('/').filter(Boolean).pop() || '';
     canonical.href = pageName && pageName.toLowerCase() !== 'index.html'
       ? `${canonicalBase}/${pageName}`
@@ -1210,9 +1221,9 @@ function renderWhyDetailPage(site) {
     linkHolder.innerHTML = canLink ? `<a class="btn btn-primary dark-btn" href="${escapeHtml(safeMediaHref(card.link_url))}" target="_blank" rel="noopener noreferrer">Open related link <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></a>` : '';
   }
   if (backLink) { backLink.href = './why-us.html'; backLink.textContent = 'Back to Why Us'; }
-  document.title = `${heading} | ${site.company_name || 'AssurIntellec™'}`;
+  if (!document.querySelector('meta[name="assur-seo-generated"]')) document.title = `${heading} | ${site.company_name || 'AssurIntellec™'}`;
   const canonical = document.querySelector('link[rel="canonical"]');
-  if (canonical) canonical.href = `${String(site.seo?.canonical_base || window.location.origin).replace(/\/$/, '')}/why-us-detail.html?point=${encodeURIComponent(whyCardSlug(card,index))}`;
+  if (canonical && !document.querySelector('meta[name="assur-seo-generated"]')) canonical.href = `${String(site.seo?.canonical_base || window.location.origin).replace(/\/$/, '')}/why-us-detail.html?point=${encodeURIComponent(whyCardSlug(card,index))}`;
 }
 
 function renderContactLocation(site) {
@@ -2079,10 +2090,22 @@ function applyVisibility(site) {
   });
 }
 
+function renderPublicSeoSummary(site, services) {
+  const page=document.body.dataset.page, seo=site.seo||{};
+  let config=page==='home'?seo:seo[{about:'about',services:'services',why:'why_us',contact:'contact'}[page]];
+  if(page==='service')config=services.find(s=>s.slug===document.body.dataset.serviceSlug)?.seo;
+  if(page==='why-detail'){const point=new URLSearchParams(location.search).get('point');config=(site.why_us?.cards||[]).filter(c=>c&&c.enabled!==false).find((c,i)=>whyCardSlug(c,i)===point)?.seo;}
+  document.getElementById('seoPublicSummary')?.remove();
+  const summary=String(config?.public_summary||'').trim();
+  const main=document.querySelector('main');
+  if(summary&&main)main.insertAdjacentHTML('beforeend',`<section id="seoPublicSummary" class="section seo-static-content"><div class="container"><h2>More information</h2>${summary.split(/\n\s*\n/).filter(Boolean).map(p=>`<p>${escapeHtml(p)}</p>`).join('')}</div></section>`);
+}
+
 async function init() {
   SITE = await readJson('./content/site.json', FALLBACK_SITE);
   window.AssurPreloader?.configure(SITE);
   SERVICES = normalizeServices(await readJson('./content/services.json', { services: FALLBACK_SERVICES }));
+  if (SITE === FALLBACK_SITE && document.querySelector('meta[name="assur-seo-generated"]')) return;
   VIDEO_COMPATIBILITY = await readJson('./content/video-compatibility.json', {});
   applyTheme(SITE);
   updateMeta(SITE);
@@ -2099,6 +2122,8 @@ async function init() {
   if (page === 'why-detail') renderWhyDetailPage(SITE);
   if (page === 'contact') renderContact(SITE, SERVICES);
   if (page === 'service') renderServiceDetail(SITE);
+  document.getElementById('seoStaticContent')?.remove();
+  renderPublicSeoSummary(SITE, SERVICES);
   applyVisibility(SITE);
   applyTextStyleOverrides(SITE);
   applyAnimationOptions(SITE);

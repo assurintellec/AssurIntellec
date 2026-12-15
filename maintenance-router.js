@@ -1,3 +1,4 @@
+import { routeSeo } from './seo-router.mjs';
 import { handleVisitorCounter } from './visitor-counter.js';
 import { handleAnalyticsRequest } from './visitor-analytics.js';
 import { handleNewsletterRequest } from './newsletter-proxy.js';
@@ -25,6 +26,8 @@ export default {
       if (new URL(request.url).pathname === '/api/visitor-analytics') {
         return handleAnalyticsRequest(request, env);
       }
+      const seoResponse = await routeSeo(request, env);
+      if (seoResponse) return seoResponse;
       return env.ASSETS.fetch(request);
     }
 

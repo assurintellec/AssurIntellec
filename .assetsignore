@@ -14,3 +14,10 @@
 /*.json
 /dist/**
 /.openai/**
+
+/seo-engine.mjs
+/seo-router.mjs
+/SEO_DEPLOYMENT_GUIDE.txt
+/SEO_KEYWORD_LIBRARY.txt
+
+/SEO_UPDATE_MANIFEST.txt

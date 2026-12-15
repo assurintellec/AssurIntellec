@@ -1413,3 +1413,13 @@ html:not([data-home-service-text-hover-zoom="true"]) body[data-page="home"] #ser
     transition: none !important;
   }
 }
+
+/* Related brand card and accessible static content (same content as CMS). */
+.related-brand{border-top:1px solid rgba(170,170,170,.4);padding:24px 0;text-align:center;margin:16px auto 0;color:inherit}
+.related-brand h4{margin:0 0 12px;color:inherit;font-size:1rem}
+.related-brand-link{display:inline-flex;flex-direction:column;align-items:center;gap:9px;text-decoration:none;color:inherit;font-weight:600;max-width:100%}
+.related-brand-link img{display:block;width:240px;max-width:80vw;height:auto;background:#fff;border:1px solid #e3d7b5;border-radius:12px;padding:6px;box-sizing:border-box;object-fit:contain}
+.related-brand-link:hover img,.related-brand-link:focus-visible img{outline:2px solid #cba75a;outline-offset:3px}
+.related-brand p{font-size:.875rem;margin:9px auto 0;max-width:500px}
+.seo-static-nav{display:flex;flex-wrap:wrap;gap:16px;padding:18px 5%;background:#fff;color:#0b1f3a}
+.seo-static-content p,.seo-static-content li{white-space:pre-line;line-height:1.65}.seo-static-content h2{margin-top:1em}.seo-static-footer{padding:24px;color:inherit}.seo-static-footer a{color:inherit}

@@ -1,0 +1,53 @@
+ASSURINTELLEC | SEO + RESIDENT FORMULA UPDATE | 15 DECEMBER 2026
+================================================================
+IMPORTANT: This is a merge update. Never delete your existing GitHub repository or its media folders. Your uploaded archive omitted most of the original website images/videos (some MP4 files were present). The small update ZIP contains only changed/new files, plus the newly supplied Resident Formula logo files. Existing media, integrations and secrets are not replaced. The full website must be deployed from your existing GitHub repository.
+
+1. DEPLOY
+- Back up your current GitHub main branch (create a backup branch or download full repository).
+- If Decap changes were published after the uploaded archive dated 3 November 2026, compare/merge content/site.json, content/services.json and admin/config.yml before replacing. The ZIP is based on the uploaded snapshot; it cannot contain later live edits.
+- Extract the ZIP. Merge the contents into the existing repo root with exact paths; do not put them into a new enclosing folder. Replace changed files only, retaining all other files, especially media.
+- Commit and push to the existing main branch. Existing Cloudflare Workers deployment must build using root wrangler.toml and maintenance-router.js, not the separate legacy worker folder. Keep all environment variables, secrets and Durable Object bindings unchanged. Confirm MAINTENANCE_MODE=OFF for the public site.
+- The root wrangler.toml now sets html_handling="none" so the published canonical .html URLs work directly. The worker serves / and /admin/ explicitly and redirects old extensionless public URLs to .html. Do not deploy this as a static-only Pages project if you want live CMS SEO and query-page rendering.
+- Check the deployed site in incognito desktop/mobile: home, About, all seven services, Why Us and its four detail links, contact, admin, enquiry/newsletter and visitor counter. Test footer brand logo. Existing video and photo files must remain in the repository. The worker has not been tested against your live Cloudflare deployment.
+
+2. EDIT VIA DECAP TURBO
+Open https://www.assurintellec.in/admin/ and sign in as usual.
+Site Settings > Complete Website Settings > SEO:
+- Homepage title and meta description, homepage target keywords and optional public search-friendly summary.
+- About Page SEO, Services Page SEO, Why Us Page SEO, Contact Page SEO.
+- Schema / Google Search Logo URL defaults to the included official AssurIntellec favicon.png (192x192). Replace with your higher-resolution verified public company logo URL if desired. The included ICO and PNG are used for search/browser icons.
+Services > All 7 Services > select a service > Individual Service SEO.
+Site Settings > Complete Website Settings > Why Us > Why Us Points > Individual Why Us Detail SEO.
+Site Settings > Complete Website Settings > Resident Formula Footer Brand: show/hide, label, logo, destination URL, visible description and target keywords. The default is your newly uploaded RF_logo_5.webp (white background), copied unchanged to /images/brands/resident-formula.webp. The original transparent RF_logo_5_T.webp is included at /images/brands/resident-formula-transparent.webp, and your uploaded SVG at /images/brands/resident-formula.svg. You can select a different logo in Decap. CorelDRAW source files are not needed for website display and are not included.
+Each Target Keywords textarea accepts newline-separated phrases. No arbitrary field limit is added. The keyword list is editorial planning only, not a meta-keywords tag and not a private vault (CMS content JSON is publicly readable). To actually use search phrases, write useful natural text in the existing service content or in Public Search-Friendly Summary (optional), which is published visibly on the page. Keep page titles concise and descriptions natural; avoid repeated keyword strings. Save/Publish and confirm Cloudflare redeployment. The Worker then reads the updated CMS data and generates page-specific titles, descriptions, structured data, crawlable content and sitemap. No manual HTML edits necessary. Static snapshots can be regenerated with node scripts/build-seo.mjs; this is optional with the Worker.
+
+3. GOOGLE SEARCH CONSOLE
+https://search.google.com/search-console/
+Add or select Domain property assurintellec.in. If not verified, copy Google's DNS TXT verification value into Cloudflare > domain > DNS > Records > Add record > TXT > name @ > paste exact value > Save, then Verify in Google. Do not remove other TXT records.
+Sitemaps > submit https://www.assurintellec.in/sitemap.xml (or sitemap.xml for a matching URL-prefix property). If already submitted, keep it; verify successful read. URL Inspection > paste homepage > Test Live URL > Request Indexing. Repeat for priority service pages; use the sitemap for all others. Check Page indexing, Performance, search queries, impressions and clicks. Test with https://search.google.com/test/rich-results and https://validator.schema.org/.
+Google chooses whether to index, rank, show favicon or show sitelinks; no guaranteed placement. Google ignores meta keywords. See https://developers.google.com/search/docs/fundamentals/seo-starter-guide and https://developers.google.com/search/docs/appearance/sitelinks .
+
+4. BING / YAHOO / DUCKDUCKGO
+https://www.bing.com/webmasters/ > sign in > Add site > import verified Google Search Console property or verify using Bing's provided method. Submit https://www.assurintellec.in/sitemap.xml, inspect URLs and use URL Submission where appropriate. Bing supports discovery across several partner search experiences, including Yahoo, but ranking/coverage is not guaranteed. IndexNow is optional and not installed by this ZIP.
+
+5. CHATGPT / GOOGLE AI
+https://www.assurintellec.in/robots.txt should allow OAI-SearchBot and the general crawler group; GPTBot (model training crawler) is intentionally disallowed as a privacy-conscious default; you can change the policy in seo-engine.mjs and regenerate robots.txt if desired. This does not prevent normal ChatGPT search eligibility. In Cloudflare, check Security/Bots/WAF and managed robots settings to ensure legitimate search crawlers can access public pages, CSS, JS and needed media, without disabling protection for private/admin/API paths. No guaranteed ChatGPT or Gemini citation, and no universal submission portal. Google Search Console and Google's Search generative AI inclusion settings (if present) are relevant for Google's Search AI features, not a guarantee of standalone Gemini inclusion. Official crawler docs: https://developers.openai.com/api/docs/bots ; Google guide: https://developers.google.com/search/docs/fundamentals/ai-optimization-guide .
+
+6. RESIDENT FORMULA SEO
+For consumer searches such as premium cosmetics, natural skincare, Ayurvedic-inspired cosmetics or world class cosmetics, optimize https://www.residentformula.com/ itself. Do not stuff cosmetics terms across pharma consulting service pages. Add original useful product/category pages, truthful ingredients, verified claims, benefits, usage instructions and brand story; use Product structured data only when appropriate and actual product facts are available. Verify its separate domain property in Google Search Console and Bing and submit its own sitemap. Add a reciprocal natural brand link if appropriate. This ZIP modifies only AssurIntellec, not Resident Formula. No claim of certification, efficacy or world-leading status has been added.
+
+7. LIVE CHECKS
+https://www.assurintellec.in/
+https://www.assurintellec.in/sitemap.xml
+https://www.assurintellec.in/robots.txt
+https://www.assurintellec.in/favicon.png
+https://www.assurintellec.in/images/brands/resident-formula.webp
+https://www.assurintellec.in/images/brands/resident-formula-transparent.webp
+https://www.assurintellec.in/images/brands/resident-formula.svg
+https://www.assurintellec.in/service-gmp-engineering.html
+https://www.assurintellec.in/why-us-detail.html?point=technical-focus
+https://www.assurintellec.in/admin/
+Open View Page Source (Ctrl+U) for public pages and check unique title, description, canonical and JSON-LD. Disable JavaScript temporarily and confirm text, service links and related brand remain accessible. Confirm live crawler access with Search Console. Private utilities must not be indexed; robots.txt is NOT access control.
+
+8. VALIDATION
+12 static public HTML documents parsed successfully; 16 canonical URL responses validated in a local mocked asset binding; 3 new SEO tests passed. Original suite: 35 passed, 1 failed (pre-existing SMTP inline image fixture: Invalid inline image data). Updated suite: 38 passed, same 1 failure. No live deployment, account verification, indexing or browser/device testing performed here. Existing SMTP feature was not modified. If live content differs from the snapshot, merge newer content first.

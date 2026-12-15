@@ -1158,7 +1158,12 @@
         "icon": "fa-certificate",
         "video": "",
         "image": "/images/uploads/Why_1.png",
-        "link_enabled": false
+        "link_enabled": false,
+        "seo": {
+          "title": "Technical Focus | AssurIntellec",
+          "description": "Our service scope includes pharmaceutical facility planning, GMP, cleanroom and HVAC considerations, machinery and laboratory technologies, qualification, validation and related technical support.",
+          "target_keywords": "Technical Focus\nAssurIntellec Technical Focus\npharmaceutical consultancy approach"
+        }
       },
       {
         "enabled": true,
@@ -1181,7 +1186,12 @@
         "icon": "fa-puzzle-piece",
         "video": "",
         "image": "/images/uploads/Why_2.png",
-        "link_enabled": false
+        "link_enabled": false,
+        "seo": {
+          "title": "Integrated Thinking | AssurIntellec",
+          "description": "Projects may involve technical, regulatory, commercial and operational questions. The service model is designed to consider these elements together.",
+          "target_keywords": "Integrated Thinking\nAssurIntellec Integrated Thinking\npharmaceutical consultancy approach"
+        }
       },
       {
         "enabled": true,
@@ -1204,7 +1214,12 @@
         "icon": "fa-clipboard-check",
         "video": "",
         "image": "/images/uploads/Why_3.png",
-        "link_enabled": false
+        "link_enabled": false,
+        "seo": {
+          "title": "Structured Approach | AssurIntellec",
+          "description": "We organize work around understanding the requirement, assessing the situation, developing a solution and supporting implementation.",
+          "target_keywords": "Structured Approach\nAssurIntellec Structured Approach\npharmaceutical consultancy approach"
+        }
       },
       {
         "enabled": true,
@@ -1227,7 +1242,12 @@
         "icon": "fa-arrows-to-circle",
         "video": "",
         "image": "/images/uploads/Why_4.png",
-        "link_enabled": false
+        "link_enabled": false,
+        "seo": {
+          "title": "Practical Orientation | AssurIntellec",
+          "description": "The objective is to provide practical support aligned with the specific project, facility, technology, research or business requirement.",
+          "target_keywords": "Practical Orientation\nAssurIntellec Practical Orientation\npharmaceutical consultancy approach"
+        }
       }
     ],
     "process": [
@@ -1311,10 +1331,31 @@
     "copyright": "All rights reserved."
   },
   "seo": {
-    "title": "AssurIntellec™ | Pharmaceutical & Life Sciences Solutions, “The World’s First All-in-One Pharmaceutical Consulting Solution — Delivering a Complete, Integrated Ecosystem for Every Client.”",
-    "description": "AssurIntellec™ is a pharmaceutical and life sciences solutions platform providing GMP, regulatory, engineering, scientific, research, manufacturing, talent, trade and strategic advisory support.\nThe World’s First All-in-One Pharmaceutical Consulting Solution — Delivering a Complete, Integrated Ecosystem for Every Client.",
+    "title": "AssurIntellec™ | Pharmaceutical & Life Sciences Consulting",
+    "description": "AssurIntellec provides GMP engineering, pharmaceutical manufacturing coordination, research, laboratory technology, recruitment, trade and advisory support in India.",
     "canonical_base": "https://www.assurintellec.in",
-    "logo_url": ""
+    "logo_url": "https://www.assurintellec.in/favicon.png",
+    "target_keywords": "AssurIntellec\nAssurintellec consultancy\npharmaceutical consulting India\npharma consultants Gujarat\npharmaceutical consultancy Surat\nlife sciences consulting India\nGMP consulting\npharmaceutical engineering services\npharma manufacturing consultancy\npharmaceutical research support\npharmaceutical technology consultancy\npharma business advisory\npharma recruitment services\npharma sourcing support",
+    "about": {
+      "title": "About AssurIntellec | Pharmaceutical Consulting",
+      "description": "Learn about AssurIntellec, its pharmaceutical and life sciences expertise, scientific background and structured consulting approach.",
+      "target_keywords": "about AssurIntellec\npharmaceutical consulting company\npharmaceutics expertise\npharma scientific consultancy"
+    },
+    "services": {
+      "title": "Pharmaceutical Consulting Services | AssurIntellec",
+      "description": "Explore seven pharmaceutical and life sciences service areas: GMP, advisory, recruitment, trade, equipment, research and manufacturing.",
+      "target_keywords": "pharmaceutical consulting services\nlife sciences services\npharma project support\npharma technical consulting"
+    },
+    "why_us": {
+      "title": "Why AssurIntellec | Our Consulting Approach",
+      "description": "Discover AssurIntellec’s technical focus, integrated thinking, structured approach and practical project support.",
+      "target_keywords": "pharmaceutical technical consulting\nGMP focused project planning\nlife sciences advisory approach"
+    },
+    "contact": {
+      "title": "Contact AssurIntellec | Pharma Consulting Surat",
+      "description": "Contact AssurIntellec in Surat, Gujarat for pharmaceutical, scientific, engineering, manufacturing and business advisory enquiries.",
+      "target_keywords": "contact AssurIntellec\npharma consultancy Surat\npharma consultants Kamrej\npharma consulting Gujarat"
+    }
   },
   "media_assets": {
     "schema_logo": "/images/uploads/Google_Search_Logo.png",
@@ -1325,7 +1366,7 @@
     "footer_logo_mode": "video",
     "favicon": "/images/uploads/Favicon.png",
     "footer_logo_alt": "AssurIntellec animated logo",
-    "footer_logo_link_url": "www.assurinetellec.in"
+    "footer_logo_link_url": "https://www.assurintellec.in/"
   },
   "home": {
     "services_preview": {
@@ -1555,5 +1596,15 @@
     "accept_label": "Allow insights",
     "decline_label": "No thanks",
     "preferences_label": "Visitor privacy"
+  },
+  "related_brand": {
+    "enabled": true,
+    "heading": "Our associated brand",
+    "name": "Resident Formula",
+    "url": "https://www.residentformula.com/",
+    "logo": "/images/brands/resident-formula.webp",
+    "description": "A cosmetics and personal care brand. Naturally Pure, Scientifically Advanced.",
+    "link_label": "Visit official website",
+    "target_keywords": "Resident Formula\nResident Formula cosmetics\nResident Formula skincare\nscience-based cosmetics\npremium personal care\nnatural skincare\nAyurvedic-inspired cosmetics\nworld class cosmetics\ncosmetics brand India\nbeauty and personal care India"
   }
 }

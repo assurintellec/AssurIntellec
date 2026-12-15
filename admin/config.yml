@@ -19,6 +19,46 @@ collections:
     file: content/site.json
     format: json
     fields:
+    - label: Resident Formula Footer Brand
+      name: related_brand
+      widget: object
+      collapsed: true
+      required: false
+      fields:
+      - label: Show Resident Formula
+        name: enabled
+        widget: boolean
+        required: false
+      - label: Section Heading
+        name: heading
+        widget: string
+        required: false
+      - label: Brand Name
+        name: name
+        widget: string
+        required: false
+      - label: Official Website URL
+        name: url
+        widget: string
+        required: false
+      - label: Brand Logo
+        name: logo
+        widget: image
+        required: false
+        hint: Default is /images/brands/resident-formula.webp. Alternatives are /images/brands/resident-formula-transparent.webp and /images/brands/resident-formula.svg. Choose the uploaded artwork or enter the asset path if supported.
+      - label: Brand Description
+        name: description
+        widget: text
+        required: false
+      - label: Link Label
+        name: link_label
+        widget: string
+        required: false
+      - label: Brand Target Keywords (one per line)
+        name: target_keywords
+        widget: text
+        required: false
+        hint: Editorial planning only. Target cosmetics searches on the Resident Formula website.
     - label: Animated Logo Preloader
       name: preloader
       widget: object
@@ -491,6 +531,112 @@ collections:
         widget: string
         hint: Official canonical domain used for page SEO.
         required: false
+      - label: Homepage Target Keywords (one per line)
+        name: target_keywords
+        widget: text
+        required: false
+        hint: Editorial planning only. Google ignores meta keywords. Use phrases naturally in visible text.
+      - label: Public Search-Friendly Summary (optional)
+        name: public_summary
+        widget: text
+        required: false
+        hint: Published visibly on this page. Write helpful natural sentences, not a keyword list.
+      - label: About Page SEO
+        name: about
+        widget: object
+        collapsed: true
+        required: false
+        fields:
+        - label: SEO Title
+          name: title
+          widget: string
+          required: false
+        - label: Search Description
+          name: description
+          widget: text
+          required: false
+        - label: Target Keywords (one per line)
+          name: target_keywords
+          widget: text
+          required: false
+          hint: Editorial planning only. Google ignores meta keywords. Use relevant phrases naturally in visible page content.
+        - label: Public Search-Friendly Summary (optional)
+          name: public_summary
+          widget: text
+          required: false
+          hint: Published visibly on this page. Write helpful natural sentences, not a keyword list.
+      - label: Services Page SEO
+        name: services
+        widget: object
+        collapsed: true
+        required: false
+        fields:
+        - label: SEO Title
+          name: title
+          widget: string
+          required: false
+        - label: Search Description
+          name: description
+          widget: text
+          required: false
+        - label: Target Keywords (one per line)
+          name: target_keywords
+          widget: text
+          required: false
+          hint: Editorial planning only. Google ignores meta keywords. Use relevant phrases naturally in visible page content.
+        - label: Public Search-Friendly Summary (optional)
+          name: public_summary
+          widget: text
+          required: false
+          hint: Published visibly on this page. Write helpful natural sentences, not a keyword list.
+      - label: Why Us Page SEO
+        name: why_us
+        widget: object
+        collapsed: true
+        required: false
+        fields:
+        - label: SEO Title
+          name: title
+          widget: string
+          required: false
+        - label: Search Description
+          name: description
+          widget: text
+          required: false
+        - label: Target Keywords (one per line)
+          name: target_keywords
+          widget: text
+          required: false
+          hint: Editorial planning only. Google ignores meta keywords. Use relevant phrases naturally in visible page content.
+        - label: Public Search-Friendly Summary (optional)
+          name: public_summary
+          widget: text
+          required: false
+          hint: Published visibly on this page. Write helpful natural sentences, not a keyword list.
+      - label: Contact Page SEO
+        name: contact
+        widget: object
+        collapsed: true
+        required: false
+        fields:
+        - label: SEO Title
+          name: title
+          widget: string
+          required: false
+        - label: Search Description
+          name: description
+          widget: text
+          required: false
+        - label: Target Keywords (one per line)
+          name: target_keywords
+          widget: text
+          required: false
+          hint: Editorial planning only. Google ignores meta keywords. Use relevant phrases naturally in visible page content.
+        - label: Public Search-Friendly Summary (optional)
+          name: public_summary
+          widget: text
+          required: false
+          hint: Published visibly on this page. Write helpful natural sentences, not a keyword list.
       required: false
     - label: Visitor Counter
       name: visitor_counter
@@ -1871,6 +2017,30 @@ collections:
         name: cards
         widget: list
         fields:
+        - label: Individual Why Us Detail SEO
+          name: seo
+          widget: object
+          collapsed: true
+          required: false
+          fields:
+          - label: SEO Title
+            name: title
+            widget: string
+            required: false
+          - label: Search Description
+            name: description
+            widget: text
+            required: false
+          - label: Target Keywords (one per line)
+            name: target_keywords
+            widget: text
+            required: false
+            hint: Editorial planning only. Google ignores meta keywords. Use relevant phrases naturally in visible page content.
+          - label: Public Search-Friendly Summary (optional)
+            name: public_summary
+            widget: text
+            required: false
+            hint: Published visibly on this page. Write helpful natural sentences, not a keyword list.
         - label: Show This Point
           name: enabled
           widget: boolean
@@ -3182,6 +3352,30 @@ collections:
       widget: list
       summary: '{{fields.title}}'
       fields:
+      - label: Individual Service SEO
+        name: seo
+        widget: object
+        collapsed: true
+        required: false
+        fields:
+        - label: SEO Title
+          name: title
+          widget: string
+          required: false
+        - label: Search Description
+          name: description
+          widget: text
+          required: false
+        - label: Target Keywords (one per line)
+          name: target_keywords
+          widget: text
+          required: false
+          hint: Editorial planning only. Google ignores meta keywords. Use relevant phrases naturally in visible page content.
+        - label: Public Search-Friendly Summary (optional)
+          name: public_summary
+          widget: text
+          required: false
+          hint: Published visibly on this page. Write helpful natural sentences, not a keyword list.
       - label: Slug
         name: slug
         widget: string

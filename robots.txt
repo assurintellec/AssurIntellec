@@ -1,0 +1,18 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /admin/
+Disallow: /admin
+Disallow: /content/services_legacy_24-10-2026.backup.json
+
+User-agent: OAI-SearchBot
+Allow: /
+Disallow: /api/
+Disallow: /admin/
+Disallow: /admin
+Disallow: /content/services_legacy_24-10-2026.backup.json
+
+User-agent: GPTBot
+Disallow: /
+
+Sitemap: https://www.assurintellec.in/sitemap.xml
