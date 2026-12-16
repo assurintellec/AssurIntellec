@@ -55,5 +55,5 @@ export function renderHtml(html,s,d,info){const base=baseUrl(s), c=s.contact||{}
  const fallback=`<!-- SEO:BODY:START --><section id="seoStaticContent" class="section seo-static-content"><div class="container">${hasHero?'':`<h2>About this page</h2>`}<p>${E(info.description)}</p>${info.body}<p>${link('/contact.html','Contact AssurIntellec')}</p></div></section><!-- SEO:BODY:END -->`;
  html=html.replace(/<!-- SEO:SUMMARY:START -->[\s\S]*?<!-- SEO:SUMMARY:END -->/g,'');
  const summary=info.summary?`<!-- SEO:SUMMARY:START --><section id="seoPublicSummary" class="section seo-static-content"><div class="container"><h2>More information</h2>${p(info.summary)}</div></section><!-- SEO:SUMMARY:END -->`:'';
- return html.replace('</main>',()=>fallback+summary+'\n</main>').replace(/(assets\/site\.(?:css|js))\?v=[^"']+/g,'$1?v=20261216-rf-cream');
+ return html.replace('</main>',()=>fallback+summary+'\n</main>').replace(/(assets\/site\.(?:css|js))\?v=[^"']+/g,'$1?v=20261216-footer-edges');
 }

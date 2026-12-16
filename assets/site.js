@@ -348,6 +348,32 @@ function initRelatedBrandAnimation(holder) {
   update();
 }
 
+// A level of 50 reproduces the original Resident Formula mask (13% sides, 16% top/bottom).
+function initFooterLogoEdges(holder, settings) {
+  function setEdges(frame, value, fallback) {
+    if (!frame) return;
+    const number = typeof value === 'string' && value.trim() ? Number(value) : value;
+    const level = Number.isFinite(number) ? Math.max(0, Math.min(100, Math.round(number))) : fallback;
+    frame.classList.toggle('has-soft-edges', level > 0);
+    frame.style.setProperty('--logo-edge-x', (level * 26 / 100) + '%');
+    frame.style.setProperty('--logo-edge-y', (level * 32 / 100) + '%');
+  }
+  const main = holder.querySelector('.footer-logo-video-frame');
+  setEdges(main, settings?.assurintellec, 20);
+  setEdges(holder.querySelector('.related-brand-media'), settings?.resident_formula, 50);
+
+  // Match the mask to the visible picture even when a replacement video is not 16:9.
+  const video = main?.querySelector('video');
+  if (!video) return;
+  const fit = () => {
+    if (video.videoWidth && video.videoHeight) {
+      main.style.setProperty('--logo-ratio', String(video.videoWidth / video.videoHeight));
+    }
+  };
+  video.addEventListener('loadedmetadata', fit, { once: true });
+  if (video.readyState >= 1) fit();
+}
+
 function renderFooter(site, services) {
   const f = site.footer || {};
   const n = site.navigation || {};
@@ -368,6 +394,7 @@ function renderFooter(site, services) {
     ? `<video class="footer-logo-video" src="${escapeHtml(logoVideo)}" autoplay muted loop playsinline preload="metadata" aria-label="${escapeHtml(assets.footer_logo_alt || 'AssurIntellec animated logo')}"></video>`
     : `<img class="footer-logo footer-logo-animated" src="${escapeHtml(logo)}" alt="${escapeHtml(assets.footer_logo_alt || site.company_name || 'AssurIntellec™')}" loading="lazy">`;
   logoVisual = mediaLinkWrap(site, {link_enabled:assets.footer_logo_link_enabled,link_url:assets.footer_logo_link_url}, logoVisual, 'Open AssurIntellec logo link');
+  if (useLogoVideo) logoVisual = `<div class="footer-logo-video-frame">${logoVisual}</div>`;
 
   holder.innerHTML = `
     <footer>
@@ -412,6 +439,7 @@ function renderFooter(site, services) {
       </div>
     </footer>
   `;
+  initFooterLogoEdges(holder, site.footer_logo_softness);
   initRelatedBrandAnimation(holder);
 }
 

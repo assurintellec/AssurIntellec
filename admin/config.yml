@@ -99,6 +99,33 @@ collections:
     file: content/site.json
     format: json
     fields:
+    - label: Footer Logo Edge Softness
+      name: footer_logo_softness
+      widget: object
+      collapsed: true
+      required: false
+      hint: Adjust each footer video separately. Higher values make the fade wider on all four sides. Still images stay unchanged.
+      fields:
+      - label: AssurIntellec (0–100)
+        name: assurintellec
+        widget: number
+        value_type: int
+        min: 0
+        max: 100
+        step: 1
+        default: 20
+        required: false
+        hint: Use 20 for a light fade or 0 for sharp edges. Applies when Footer Logo Display Mode is Video.
+      - label: Resident Formula (0–100)
+        name: resident_formula
+        widget: number
+        value_type: int
+        min: 0
+        max: 100
+        step: 1
+        default: 50
+        required: false
+        hint: Use 50 to match the original fade or 0 for sharp edges.
     - label: Resident Formula Footer Brand
       name: related_brand
       widget: object

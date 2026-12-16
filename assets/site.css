@@ -1124,7 +1124,18 @@ body.profile-modal-open{overflow:hidden}
 .footer-logo-stage{display:flex;align-items:center;justify-content:center;width:100%;max-width:360px;min-height:208px;padding:14px 12px;border-radius:14px;background:linear-gradient(180deg,#000 0%,#020202 70%,#07182e 100%);position:relative;isolation:isolate}
 .footer-logo-stage::after{content:"";position:absolute;left:-15%;right:-15%;bottom:-28%;height:38%;border-radius:50%;background:rgba(255,255,255,.04);filter:blur(14px);z-index:-1}
 .footer-logo-stage .footer-logo,.footer-logo-stage .footer-logo-video{display:block;width:100%;max-width:320px;max-height:180px;height:auto;object-fit:contain;margin:0;border:0}
-.footer-logo-stage .footer-logo-video{height:180px;max-height:180px;object-fit:contain;background:#000}
+/* Fit the AssurIntellec mask to the video, keeping the original display limits. */
+.footer-logo-video-frame {
+  --logo-ratio: calc(16 / 9);
+  --logo-max-height: 180px;
+  position: relative;
+  width: 100%;
+  max-width: min(320px, calc(var(--logo-max-height) * var(--logo-ratio)));
+  aspect-ratio: var(--logo-ratio);
+}
+.footer-logo-video-frame > .clickable-media,
+.footer-logo-video-frame > video { position:absolute; inset:0; }
+.footer-logo-stage .footer-logo-video { height:100%; background:#000; }
 .footer-logo-animated{animation:assurintellec-logo-float 5s ease-in-out infinite;filter:drop-shadow(0 0 11px rgba(201,162,39,.11))}
 @keyframes assurintellec-logo-float{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-3px) scale(1.012)}}
 .footer-brand>p{display:none}
@@ -1141,7 +1152,7 @@ nav a{font-size:var(--nav-font-size,18px)}
 .social-top a,.footer-social a{font-size:var(--social-icon-size,36px)}
 @media(max-width:1100px){.expert-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:980px){.why-detail-layout{grid-template-columns:1fr}.why-detail-visual{max-height:none}.contact-location{grid-template-columns:1fr}.contact-map-frame{min-height:280px}}
-@media(max-width:700px){.expert-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.expert-card-copy{padding:14px 12px 16px}.expert-card-copy h3{font-size:15px}.expert-profile-overlay{padding:10px}.expert-profile-dialog{padding:22px 18px;border-radius:18px;max-height:94vh}.expert-profile-heading{align-items:flex-start;gap:14px;margin-right:0;flex-direction:column}.expert-profile-heading img{width:100px;height:124px;flex-basis:auto}.contact-location{margin-top:48px;padding-top:30px}.contact-map-frame,.contact-map-frame iframe{min-height:240px}.service-primary-media{border-radius:13px;margin-top:20px}.footer-logo-stage{max-width:none;min-height:165px}.footer-logo-stage .footer-logo,.footer-logo-stage .footer-logo-video{max-height:145px}.footer-logo-stage .footer-logo-video{height:145px}.why-detail-panel{padding:20px 16px}}
+@media(max-width:700px){.expert-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.expert-card-copy{padding:14px 12px 16px}.expert-card-copy h3{font-size:15px}.expert-profile-overlay{padding:10px}.expert-profile-dialog{padding:22px 18px;border-radius:18px;max-height:94vh}.expert-profile-heading{align-items:flex-start;gap:14px;margin-right:0;flex-direction:column}.expert-profile-heading img{width:100px;height:124px;flex-basis:auto}.contact-location{margin-top:48px;padding-top:30px}.contact-map-frame,.contact-map-frame iframe{min-height:240px}.service-primary-media{border-radius:13px;margin-top:20px}.footer-logo-stage{max-width:none;min-height:165px}.footer-logo-stage .footer-logo,.footer-logo-stage .footer-logo-video{max-height:145px}.footer-logo-video-frame{--logo-max-height:145px}.why-detail-panel{padding:20px 16px}}
 @media(prefers-reduced-motion:reduce){.typing-cursor,.footer-logo-animated,.why-detail-panel.is-open{animation:none!important}img,video{transition:none!important}}
 
 
@@ -1435,18 +1446,39 @@ html:not([data-home-service-text-hover-zoom="true"]) body[data-page="home"] #ser
    Transparent edge mask follows the current footer background, with no white frame. */
 .related-brand-media{position:relative;display:grid;place-items:center;width:min(340px,80vw);aspect-ratio:16/9;overflow:hidden;background:transparent;border:0;border-radius:0;box-sizing:border-box}
 .related-brand-link .related-brand-poster{width:100%;height:100%;max-width:none;min-height:0;min-width:0;position:absolute;inset:0;padding:4px;border:0;border-radius:10px;object-fit:contain;outline:none}
-.related-brand-video{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:contain;pointer-events:none;opacity:0;background:transparent;
-  -webkit-mask-image:linear-gradient(to right,transparent 0%,#000 13%,#000 87%,transparent 100%),linear-gradient(to bottom,transparent 0%,#000 16%,#000 84%,transparent 100%);
-  -webkit-mask-composite:source-in;
-  mask-image:linear-gradient(to right,transparent 0%,#000 13%,#000 87%,transparent 100%),linear-gradient(to bottom,transparent 0%,#000 16%,#000 84%,transparent 100%);
-  mask-composite:intersect;
-  mask-repeat:no-repeat;
-}
+.related-brand-video{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:contain;pointer-events:none;opacity:0;background:transparent}
 .related-brand-media.is-playing .related-brand-video{opacity:1}
 .related-brand-media.is-playing .related-brand-poster{visibility:hidden}
 /* Keep a visible keyboard focus indicator without a permanent video frame. */
 .related-brand-link:focus-visible{outline:2px solid #cba75a;outline-offset:5px;border-radius:4px}
-@supports not ((mask-composite:intersect) or (-webkit-mask-composite:source-in)){
-  .related-brand-media.is-playing::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(to right,var(--footer-bg,#000),transparent 13%,transparent 87%,var(--footer-bg,#000)),linear-gradient(to bottom,var(--footer-bg,#000),transparent 16%,transparent 84%,var(--footer-bg,#000))}
+
+/* Only the videos receive a mask. The links, focus outlines and still images stay clear. */
+@supports (mask-composite:intersect) or (-webkit-mask-composite:source-in) {
+  .footer-logo-video-frame.has-soft-edges .footer-logo-video,
+  .related-brand-media.has-soft-edges .related-brand-video {
+    --logo-mask:
+      linear-gradient(to right, transparent, #000 var(--logo-edge-x), #000 calc(100% - var(--logo-edge-x)), transparent),
+      linear-gradient(to bottom, transparent, #000 var(--logo-edge-y), #000 calc(100% - var(--logo-edge-y)), transparent);
+    -webkit-mask-image: var(--logo-mask);
+    -webkit-mask-composite: source-in;
+    -webkit-mask-repeat: no-repeat;
+    mask-image: var(--logo-mask);
+    mask-composite: intersect;
+    mask-repeat: no-repeat;
+  }
+}
+@supports not ((mask-composite:intersect) or (-webkit-mask-composite:source-in)) {
+  .footer-logo-video-frame.has-soft-edges::after,
+  .related-brand-media.has-soft-edges.is-playing::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background:
+      linear-gradient(to right, var(--edge-bg), transparent var(--logo-edge-x), transparent calc(100% - var(--logo-edge-x)), var(--edge-bg)),
+      linear-gradient(to bottom, var(--edge-bg), transparent var(--logo-edge-y), transparent calc(100% - var(--logo-edge-y)), var(--edge-bg));
+  }
+  .footer-logo-video-frame { --edge-bg: #000; }
+  .related-brand-media { --edge-bg: var(--footer-bg, #000); }
 }
 @media (prefers-reduced-motion:reduce){.related-brand-video{display:none!important}.related-brand-media .related-brand-poster{visibility:visible!important}}
