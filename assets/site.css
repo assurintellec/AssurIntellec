@@ -1414,6 +1414,13 @@ html:not([data-home-service-text-hover-zoom="true"]) body[data-page="home"] #ser
   }
 }
 
+/* The site-wide link and text zoom also scales nested media.
+   Keep ad photos and the associated brand still, without changing slide fades or arrow positioning. */
+#homeAdvertisements .ai-advertisements-slide > a,
+#site-footer .related-brand :is(h4, a, span, p, img, video) {
+  transform: none;
+}
+
 /* Related brand card and accessible static content (same content as CMS). */
 .related-brand{border-top:1px solid rgba(170,170,170,.4);padding:24px 0;text-align:center;margin:16px auto 0;color:inherit}
 .related-brand h4{margin:0 0 12px;color:inherit;font-size:1rem}
