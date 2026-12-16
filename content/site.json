@@ -1122,8 +1122,8 @@
     "close_label": "Close enquiry form"
   },
   "footer_logo_softness": {
-    "assurintellec": 60,
-    "resident_formula": 40
+    "assurintellec": 70,
+    "resident_formula": 30
   },
   "related_brand": {
     "enabled": true,
