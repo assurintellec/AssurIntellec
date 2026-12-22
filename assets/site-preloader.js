@@ -88,15 +88,13 @@
   function markSeen() {
     try { if (seenKey) sessionStorage.setItem(seenKey, '1'); } catch (_) {}
   }
-  function skip() { markSeen(); hide(); }
   function show() {
     overlay = document.createElement('div');
     overlay.id = 'assurPreloader';
     overlay.className = 'ai-preloader';
     overlay.setAttribute('aria-label', 'AssurIntellec introduction');
     overlay.setAttribute('role', 'region');
-    overlay.innerHTML = '<div class="ai-intro-content"></div><div class="ai-intro-status" role="status"><div class="ai-preloader-label"></div><div class="ai-preloader-line" aria-hidden="true"><div></div></div></div><button type="button" class="ai-intro-skip" aria-label="Skip introduction" hidden>Skip <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h17m-6-6 6 6-6 6"/></svg></button>';
-    overlay.querySelector('button').addEventListener('click', skip);
+    overlay.innerHTML = '<div class="ai-intro-content"></div><div class="ai-intro-status" role="status"><div class="ai-preloader-label"></div><div class="ai-preloader-line" aria-hidden="true"><div></div></div></div>';
     progress = overlay.querySelector('.ai-preloader-line div');
     document.body.append(overlay);
     setBusy(true);
@@ -125,7 +123,6 @@
     wordmark.textContent = site.company_name || 'AssurIntellec™';
     content.append(wordmark);
     overlay.querySelector('.ai-preloader-label').textContent = cfg.loading_label ?? 'Loading your experience';
-    overlay.querySelector('button').hidden = false;
     clearTimeout(timeout);
     timeout = setTimeout(hide, Math.max(6000, duration * 1000 + 4000));
     startLimit = setTimeout(finishIntro, 2600);
@@ -193,7 +190,7 @@
   else show();
   settings.then(site => site ? configure(site) : hide()).catch(hide);
   document.addEventListener('DOMContentLoaded', () => { if (overlay) setBusy(true); });
-  document.addEventListener('keydown', event => { if (overlay && event.key === 'Escape') skip(); });
+  document.addEventListener('keydown', event => { if (overlay && event.key === 'Escape') { markSeen(); hide(); } });
   window.addEventListener('pageshow', event => { if (event.persisted) hide(); });
   motion.addEventListener?.('change', () => { if (motion.matches) hide(); });
 })();

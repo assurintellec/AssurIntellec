@@ -2,11 +2,11 @@
 
 ## Install
 
-Use one package. The smaller update contains the changed files. The full package contains the same changes plus the files from your uploaded website.
+Use the small patch if the animated logo is already installed. Otherwise use the complete animation update. Both remove the visible Skip button. The introduction closes automatically and Escape remains available to keyboard users.
 
 1. Keep a backup of your deployed repository. Extract the update and merge its contents into the existing repository root, alongside the current homepage. Keep the directory structure. Leave all other images and videos in place, including the previous footer animations.
-2. If you edited the site in Decap after creating the uploaded ZIP, keep your newer settings. Merge the three new objects named `logo_animation`, `preloader` and `homepage_logo` into the current `content/site.json`. Preserve newer edits to other files as well.
-3. Commit to the branch connected to your deployment. After deployment, open the homepage in a new private tab. Test the intro, Skip, the hero film, and the clickable top-left logo. Verify the navigation menu on your phone.
+2. The small patch keeps your current content settings. If you are installing the complete animation update and edited the site in Decap after creating the uploaded ZIP, keep your newer settings. Merge the three new objects named `logo_animation`, `preloader` and `homepage_logo` into the current `content/site.json`. Preserve newer edits to other files as well.
+3. Commit to the branch connected to your deployment. After deployment, open the homepage in a new private tab. Test the automatic transition from the intro to the hero film, and the clickable top-left logo. Verify the navigation menu on your phone.
 
 ## Adjust in Decap Turbo
 

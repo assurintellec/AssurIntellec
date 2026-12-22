@@ -123,7 +123,7 @@ collections:
       widget: object
       collapsed: true
       required: false
-      hint: The opening animation appears on public pages. Visitors can skip it.
+      hint: The opening animation closes automatically. Use the duration below to adjust how long it plays.
       fields:
       - label: Enable Logo Preloader
         name: enabled
