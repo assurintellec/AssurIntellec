@@ -244,10 +244,12 @@ function renderHeader(site) {
   const visibility = site.section_visibility || {};
   const logo = normalizeAsset(site.media_assets?.logo || '/images/uploads/logo_transparent_png_tm.png');
   const social = visibility.header_social === false ? '' : `<div class="social-top">${socialHtml(site,'header')}</div>`;
+  const animatedHome = document.body.dataset.page === 'home' && site.homepage_logo?.enabled !== false && window.AssurPreloader?.mountHeader;
+  const staticBrand = animatedHome ? '' : `<img class="brand-logo" src="${escapeHtml(logo)}" alt="${escapeHtml(site.company_name || 'AssurIntellec™')}" onerror="this.style.display='none';this.nextElementSibling.style.display='block';">
+      <div class="brand-fallback">${escapeHtml(site.company_name || 'AssurIntellec™')}</div>`;
   const html = `<header><div class="container navbar">
     <a href="./index.html" class="brand" aria-label="${escapeHtml(site.company_name || 'AssurIntellec™')}">
-      <img class="brand-logo" src="${escapeHtml(logo)}" alt="${escapeHtml(site.company_name || 'AssurIntellec™')}" onerror="this.style.display='none';this.nextElementSibling.style.display='block';">
-      <div class="brand-fallback">${escapeHtml(site.company_name || 'AssurIntellec™')}</div>
+      ${staticBrand}
     </a>
     <nav id="mainNav" aria-label="Main navigation">
       <div class="nav-links">
@@ -274,6 +276,7 @@ function renderHeader(site) {
   toggle?.addEventListener('click', () => setMenuOpen(!nav.classList.contains('active')));
   nav.querySelectorAll('a').forEach(a => a.addEventListener('click', () => setMenuOpen(false)));
   const header = document.querySelector('#site-header > header');
+  window.AssurPreloader?.mountHeader?.(header, site);
   document.addEventListener('click', event => {
     if (nav.classList.contains('active') && !header.contains(event.target)) setMenuOpen(false);
   });
@@ -966,7 +969,8 @@ function renderHome(site, services) {
   const video = document.getElementById('heroVideo');
   const poster = document.getElementById('heroImage');
   if (video) {
-    video.autoplay = h.video_autoplay !== false;
+    // Start the homepage film when the opening logo is gone, so its first seconds are visible.
+    video.autoplay = false;
     video.loop = h.video_loop !== false;
     heroAudioEnabled = h.video_audio_default_enabled !== false;
     video.volume = 1;
@@ -1001,16 +1005,21 @@ function renderHome(site, services) {
 
     // Try to honour the CMS default. Most browsers block autoplay with sound;
     // when blocked, fall back to muted autoplay and let the visitor enable audio.
-    if (video.autoplay) {
+    const startHero = () => {
+      if (h.video_autoplay === false) return;
+      video.autoplay = true;
       video.play().then(() => {
         updateHeroSoundButton();
       }).catch(() => {
         if (heroAudioEnabled) {
           video.muted = true;
           updateHeroSoundButton();
+          video.play().catch(() => {});
         }
       });
-    }
+    };
+    if (window.AssurPreloader?.afterIntro) window.AssurPreloader.afterIntro(startHero);
+    else startHero();
   }
   video?.addEventListener('error', () => { if (poster) poster.style.display = 'block'; });
 
@@ -2165,7 +2174,7 @@ function renderPublicSeoSummary(site, services) {
 }
 
 async function init() {
-  SITE = await readJson('./content/site.json', FALLBACK_SITE);
+  SITE = (await window.AssurPreloader?.settings) || await readJson('./content/site.json', FALLBACK_SITE);
   window.AssurPreloader?.configure(SITE);
   SERVICES = normalizeServices(await readJson('./content/services.json', { services: FALLBACK_SERVICES }));
   if (SITE === FALLBACK_SITE && document.querySelector('meta[name="assur-seo-generated"]')) return;

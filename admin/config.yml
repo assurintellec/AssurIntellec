@@ -99,6 +99,116 @@ collections:
     file: content/site.json
     format: json
     fields:
+    - label: AssurIntellec Animation Media
+      name: logo_animation
+      widget: object
+      collapsed: true
+      required: false
+      hint: The preloader and homepage header share this silent animation. Both have independent zoom and edge settings below.
+      fields:
+      - label: Logo Video
+        name: video
+        widget: file
+        required: false
+        default: /videos/assurintellec-brand.mp4
+        hint: Use a 16 by 9 MP4. Leave empty to use the supplied animation.
+      - label: Logo Still Image
+        name: poster
+        widget: image
+        required: false
+        default: /images/assurintellec-brand.webp
+        hint: Shown before playback, if the video fails or when visitors prefer reduced motion.
+    - label: Animated Logo Preloader
+      name: preloader
+      widget: object
+      collapsed: true
+      required: false
+      hint: The opening animation appears on public pages. Visitors can skip it.
+      fields:
+      - label: Enable Logo Preloader
+        name: enabled
+        widget: boolean
+        default: true
+        required: false
+      - label: Edge Softness (0–100)
+        name: edge_softness
+        widget: number
+        value_type: int
+        min: 0
+        max: 100
+        step: 1
+        default: 70
+        required: false
+        hint: Use 0 for sharp edges. Higher values blend more of the four edges into the background.
+      - label: Logo Zoom (50–160%)
+        name: zoom_percent
+        widget: number
+        value_type: int
+        min: 50
+        max: 160
+        step: 1
+        default: 100
+        required: false
+        hint: 100 shows the normal frame. Choose a lower number to zoom out. Larger values crop the outer area.
+      - label: Play Once per Browser Tab
+        name: once_per_tab
+        widget: boolean
+        required: false
+        default: true
+        hint: Turn off to repeat the intro on every page load. Open a new tab to test first visits.
+      - label: Intro Duration in Seconds (0–20)
+        name: duration_seconds
+        widget: number
+        value_type: int
+        min: 0
+        max: 20
+        step: 1
+        required: false
+        default: 10
+        hint: Use 10 for the full supplied clip, 6 for a shorter introduction or 0 to leave as soon as the site is ready. A shorter video ends at its final frame.
+      - label: Loading Label
+        name: loading_label
+        widget: string
+        default: Loading your experience
+        required: false
+      - label: Custom Preloader Still Image
+        name: logo
+        widget: image
+        required: false
+        hint: Optional. Leave empty to use the shared still picture.
+    - label: Homepage Animated Logo
+      name: homepage_logo
+      widget: object
+      collapsed: true
+      required: false
+      hint: This changes the top-left homepage logo only. The two footer logo settings are independent.
+      fields:
+      - label: Enable Homepage Animated Logo
+        name: enabled
+        widget: boolean
+        default: true
+        required: false
+        hint: Turn off to restore the standard header logo and header background.
+      - label: Edge Softness (0–100)
+        name: edge_softness
+        widget: number
+        value_type: int
+        min: 0
+        max: 100
+        step: 1
+        default: 65
+        required: false
+        hint: Use 0 for sharp edges. Higher values blend more of the four edges into the background.
+      - label: Logo Zoom (50–160%)
+        name: zoom_percent
+        widget: number
+        value_type: int
+        min: 50
+        max: 160
+        step: 1
+        default: 110
+        required: false
+        hint: 100 shows the normal frame. Choose a lower number to zoom out. Larger values crop the outer area.
     - label: Footer Logo Edge Softness
       name: footer_logo_softness
       widget: object
@@ -166,27 +276,6 @@ collections:
         widget: text
         required: false
         hint: Editorial planning only. Target cosmetics searches on the Resident Formula website.
-    - label: Animated Logo Preloader
-      name: preloader
-      widget: object
-      collapsed: true
-      required: false
-      fields:
-      - label: Enable Logo Preloader
-        name: enabled
-        widget: boolean
-        default: true
-        required: false
-      - label: Preloader Logo
-        name: logo
-        widget: image
-        required: false
-        hint: Optional. The existing compact company logo is used by default. Choose a small image for fast loading.
-      - label: Loading Label
-        name: loading_label
-        widget: string
-        default: Loading your experience
-        required: false
     - label: Timed Enquiry Popup
       name: enquiry_popup
       widget: object

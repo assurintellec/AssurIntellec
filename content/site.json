@@ -1121,6 +1121,23 @@
     "description": "Share your requirement and our team will get in touch.",
     "close_label": "Close enquiry form"
   },
+  "logo_animation": {
+    "video": "/videos/assurintellec-brand.mp4",
+    "poster": "/images/assurintellec-brand.webp"
+  },
+  "preloader": {
+    "enabled": true,
+    "edge_softness": 70,
+    "zoom_percent": 100,
+    "duration_seconds": 10,
+    "once_per_tab": true,
+    "loading_label": "Loading your experience"
+  },
+  "homepage_logo": {
+    "enabled": true,
+    "edge_softness": 65,
+    "zoom_percent": 110
+  },
   "footer_logo_softness": {
     "assurintellec": 80,
     "resident_formula": 30
