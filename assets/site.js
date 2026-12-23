@@ -1327,6 +1327,7 @@ function renderContactLocation(site) {
 }
 
 function renderContact(site, services) {
+  window.assurDeskSite = site;
   const c = site.contact || {};
   const ui = site.ui || {};
 
@@ -2343,3 +2344,5 @@ function renderPremiumService(service, site) {
   const anchors=main.querySelectorAll('.ps2-anchor-track a');
   if('IntersectionObserver' in window){const observer=new IntersectionObserver(entries=>{entries.forEach(entry=>{if(entry.isIntersecting)anchors.forEach(a=>a.classList.toggle('ps2-active',a.getAttribute('href')==='#'+entry.target.id));});},{rootMargin:'-22% 0px -65% 0px'});main.querySelectorAll('section[id]').forEach(x=>observer.observe(x));}
 }
+
+import('/desk/entry.js').catch(()=>{});

@@ -1,3 +1,4 @@
+import { handleDesk } from './desk-worker.mjs';
 import { routeSeo } from './seo-router.mjs';
 import { handleVisitorCounter } from './visitor-counter.js';
 import { handleAnalyticsRequest } from './visitor-analytics.js';
@@ -14,6 +15,7 @@ export default {
 
     // Normal operation: serve the existing website files.
     if (!enabled) {
+      if (new URL(request.url).pathname === '/api/desk/v1') return handleDesk(request, env);
       if (new URL(request.url).pathname === '/api/visitor-count') {
         return handleVisitorCounter(request, env);
       }

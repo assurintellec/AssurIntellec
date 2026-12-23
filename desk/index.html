@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex, nofollow">
+<title>Client Services | AssurIntellec</title><link rel="icon" href="./brand.png">
+<link rel="stylesheet" href="./forms.css"><script src="./forms.js?v=2" defer></script>
+</head>
+<body>
+<header><a href="/" class="brand"><img src="./brand.png" width="52" height="52" alt="">AssurIntellec<sup>™</sup></a><a href="/services.html">All services ↗</a></header>
+<main>
+<aside>
+<div class="overline">Consulting services</div>
+<h1 id="headline">A better way<br>to <em>connect.</em></h1>
+<p id="lede">Connect with AssurIntellec for opportunities and hiring support.</p>
+<ol id="steps"></ol>
+<div class="help">Need help?<br><a id="contact" href="mailto:info@assurintellec.in">info@assurintellec.in</a></div>
+</aside>
+<section class="page">
+<div id="notice" role="status">Opening the service desk…</div>
+<div id="forms" hidden>
+<nav><button type="button" id="consult">Request a service</button><button type="button" id="apply">Apply for a job</button><button type="button" id="hire">Register a vacancy</button></nav>
+<form id="registration">
+<h2 id="title">Your application</h2>
+<div class="fields">
+<label class="wide consulting">Division<select required name="group"></select></label><label class="wide consulting">Service<select required name="service"></select></label><label class="wide business">Company name<input name="company" maxlength="140" autocomplete="organization" required></label>
+<label>Full name<input name="name" autocomplete="name" required maxlength="95"></label>
+<label><span id="emailLabel">Email address</span><input name="email" type="email" autocomplete="email" maxlength="160" required></label>
+<label>Phone with country code<input name="phone" type="tel" maxlength="25" placeholder="+91" autocomplete="tel" required></label>
+<label class="talent">Department<select name="area" required></select></label>
+<label class="talent"><span id="roleLabel">Preferred role</span><input name="role" maxlength="120" placeholder="Regulatory Affairs Associate" required></label>
+<label><span id="cityLabel">Preferred location</span><input name="city" maxlength="95" placeholder="Ahmedabad or remote" required></label>
+<label class="talent"><span id="expLabel">Relevant experience</span><input name="experience" maxlength="40" placeholder="e.g. 3 years" required></label>
+<label class="hiring">Number of openings<input name="openings" type="number" min="1" max="9999" value="1" required></label>
+<label class="wide talent">Key skills<input name="skills" maxlength="300" placeholder="eCTD, dossier preparation, regulatory submissions" required></label>
+<label class="wide"><span id="summaryLabel">Your background and availability</span><textarea name="summary" rows="4" maxlength="1800" required></textarea></label>
+<label class="wide applying">CV (optional PDF, up to 1 MB)<input name="file" type="file" accept="application/pdf,.pdf"></label>
+</div>
+<p class="hint" id="privacyHelp"></p>
+<label class="tick hiring"><input type="checkbox" name="authorised" required>I am authorised to register this vacancy. Its company name, role details and description may be shared with consenting applicants.</label>
+<div class="note" id="policy"></div>
+<label class="tick"><input type="checkbox" name="consent" required>I have read the notice and agree to the processing described above.</label>
+<input name="website" type="text" class="hp" tabindex="-1" aria-hidden="true" autocomplete="off">
+<div id="verification"></div>
+<button class="primary" type="submit" id="submit">Submit application →</button>
+</form></div>
+<form id="conversation" hidden>
+<div class="overline">Private correspondence</div><h2 id="subject"></h2>
+<div id="details" class="note"></div>
+<p id="expiration" class="hint"></p>
+<label id="replyLabel">Your reply<textarea maxlength="1500" id="reply" rows="5"></textarea></label>
+<label class="tick" id="acceptLine"><input type="checkbox" id="accept">I have read and agree to the terms for this specific opportunity.</label>
+<div class="actions" id="decisions"></div>
+</form>
+<div id="feedback" role="alert" tabindex="-1" hidden></div>
+<div id="complete" hidden><span class="success">✓</span><h2 id="done"></h2><p id="receipt"></p><a href="/">Return to AssurIntellec →</a></div>
+</section>
+</main><footer>AssurIntellec™ &nbsp; · &nbsp; Consulting Services</footer>
+</body></html>
