@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);
 const reg=$('registration'),talk=$('conversation'),fields=reg.elements;
 let cfg,mode,widget,entry;
 const token=new URLSearchParams(location.hash.slice(1)).get('access');
-const verifyKey=new URLSearchParams(location.hash.slice(1)).get('verify');if(token||verifyKey)history.replaceState(null,'',location.pathname+location.search);
+const verifyKey=new URLSearchParams(location.hash.slice(1)).get('verify');const resetKey=new URLSearchParams(location.hash.slice(1)).get('reset');if(token||verifyKey||resetKey)history.replaceState(null,'',location.pathname+location.search);
 const id=crypto.randomUUID();
 async function call(op,data,challenge){
  const response=await fetch('/api/desk/v1',{cache:'no-store',...(op?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,data,challenge})}:{})});
@@ -139,34 +139,64 @@ function challengeBox(target){
 const panel=$('account');
 function gate(){
  $('notice').hidden=true;panel.hidden=false;
- intro('Your client','account.','One verified email for your consulting requests, applications and documents.',['Enter your email','Open the private link','Confirm the six-digit code']);
+ intro('Your client','account.','Secure access to your AssurIntellec consulting requests, applications and documents.',['Verify your email and WhatsApp number','Create a strong password','Enable two-step authentication']);
+ let pollTimer=null;
+ const stopPoll=()=>{if(pollTimer){clearInterval(pollTimer);pollTimer=null}};
+ function showPhone(challenge){
+  stopPoll();if(!challenge?.configured||!challenge.pollToken){panel.innerHTML='<h2>Mobile verification unavailable</h2><p>WhatsApp mobile verification is not configured. Please contact AssurIntellec before continuing.</p><a href="./index.html">Return to account page</a>';return}
+  panel.innerHTML='<div class="overline">Mobile verification</div><h2>Send this code on WhatsApp</h2><p>Open WhatsApp using the button below and send the pre-filled message from the same mobile number you entered during registration.</p><p class="hint">Verification code (expires in 10 minutes)</p><h2 id="phoneCode"></h2><div class="actions"><a class="button primary" id="waSend" target="_blank" rel="noopener noreferrer">Open WhatsApp and send message →</a></div><p id="phoneState" role="status" aria-live="polite">Waiting for your WhatsApp message…</p><p class="hint">Keep this page open. Your number is verified when the signed WhatsApp webhook confirms the sender number and code.</p>';
+  $('phoneCode').textContent=challenge.code;$('waSend').href=challenge.whatsappUrl;
+  const poll=async()=>{try{const r=await call('phoneStatus',{pollToken:challenge.pollToken});if(r.verified){stopPoll();$('phoneState').textContent='Mobile number verified successfully. You can now sign in and finish authenticator setup.';const a=document.createElement('a');a.href=location.pathname+location.search;a.textContent='Continue to secure login →';$('phoneState').after(a)}else if(r.expired){stopPoll();$('phoneState').textContent='This verification has expired. Please return and start again.'}}catch{}};
+  poll();pollTimer=setInterval(poll,3000);
+ }
+ async function beginTotp(authToken,setup){
+  let started=null;if(setup)started=await call('totpStart',{authToken});
+  panel.innerHTML='<div class="overline">Two-step verification</div><h2>'+(setup?'Set up Google Authenticator':'Enter your authenticator code')+'</h2>'+(setup?'<p>Open Google Authenticator, choose Add a code, then enter this key manually. Keep the key private. After adding it, enter the current six-digit code below.</p><div class="note" id="totpSecret"></div><p class="hint">Account: '+safe(started.account)+'</p>':'<p>Open Google Authenticator and enter the current six-digit code for AssurIntellec.</p>')+'<form id="totpForm">'+boxField('code','Six-digit code',6,'text','pattern="[0-9]{6}" inputmode="numeric" autocomplete="one-time-code" required')+'<button class="primary">'+(setup?'Enable two-step verification':'Verify and sign in')+'</button></form><p class="hint">The code changes every 30 seconds. Check your device clock if a valid code is rejected.</p>';
+  if(setup)$('totpSecret').textContent=started.secret;
+  $('totpForm').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{const out=await call(setup?'totpEnable':'totpVerify',{authToken,code:e.target.elements.code.value});if(setup&&out.recoveryCodes){panel.innerHTML='<div class="overline">Save your recovery codes</div><h2>Keep these codes private</h2><p>Each code can be used once if you lose access to Google Authenticator. They are shown only now. Save them in a password manager or offline secure location.</p><textarea id="recoveryCodes" rows="8" readonly></textarea><label class="tick"><input type="checkbox" id="savedRecovery">I have saved these recovery codes in a safe place.</label><button class="primary" id="finishRecovery" disabled>Continue to my account</button>';$('recoveryCodes').value=out.recoveryCodes.join('\n');$('recoveryCodes').onclick=e=>e.target.select();$('savedRecovery').onchange=e=>{$('finishRecovery').disabled=!e.target.checked};$('finishRecovery').onclick=()=>location.replace(location.pathname+location.search)}else location.replace(location.pathname+location.search)}catch(ex){error(ex);b.disabled=false}};
+  if(!setup){const recovery=document.createElement('button');recovery.type='button';recovery.textContent='Use a recovery code instead';recovery.onclick=()=>{panel.innerHTML='<div class="overline">Account recovery</div><h2>Use a recovery code</h2><p>Enter one unused code that you saved when setting up your authenticator.</p><form id="recoveryForm">'+boxField('code','Recovery code',19,'text','autocomplete="one-time-code" required')+'<button class="primary">Verify recovery code</button></form>';$('recoveryForm').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{await call('recoveryVerify',{authToken,code:e.target.elements.code.value});location.replace(location.pathname+location.search)}catch(ex){error(ex);b.disabled=false}}};panel.append(recovery)}
+ }
+ if(resetKey){
+  panel.innerHTML='<div class="overline">Account recovery</div><h2>Set a new password</h2><form id="resetForm">'+boxField('password','New password',128,'password','minlength="12" autocomplete="new-password" required')+boxField('confirmPassword','Confirm new password',128,'password','minlength="12" autocomplete="new-password" required')+'<button class="primary">Reset password</button></form>';
+  $('resetForm').onsubmit=async e=>{e.preventDefault();const f=e.target,b=f.querySelector('button');if(f.elements.password.value!==f.elements.confirmPassword.value)return error(Error('Passwords do not match.'));b.disabled=true;try{await call('passwordResetFinish',{token:resetKey,password:f.elements.password.value});panel.innerHTML='<h2>Password updated</h2><p>Sign in using your new password and Google Authenticator.</p><a href="./index.html">Go to login →</a>'}catch(ex){error(ex);b.disabled=false}};return
+ }
  if(verifyKey){
-  panel.innerHTML='<div class="overline">Email verification</div><h2>Enter your code</h2><p>Use the six digits in the email that brought you here. The link and code expire after ten minutes.</p><form id="verify">'+boxField('code','One-time code',6,'text','pattern="[0-9]{6}" inputmode="numeric" autocomplete="one-time-code" required')+'<div class="actions"><button class="primary">Verify &amp; continue</button><a href="./index.html">Request a fresh email</a></div></form>';
-  $('verify').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{await call('verify',{token:verifyKey,code:e.target.elements.code.value});location.replace(location.pathname+location.search)}catch(ex){error(ex);b.disabled=false}};return
+  panel.innerHTML='<div class="overline">Email verification</div><h2>Enter your email code</h2><p>Use the six-digit code in the verification email. The link and code expire after 10 minutes.</p><form id="verify">'+boxField('code','One-time code',6,'text','pattern="[0-9]{6}" inputmode="numeric" autocomplete="one-time-code" required')+'<div class="actions"><button class="primary">Verify email</button><a href="./index.html">Start again</a></div></form>';
+  $('verify').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{const out=await call('verify',{token:verifyKey,code:e.target.elements.code.value});if(out.phoneChallenge)showPhone(out.phoneChallenge);else panel.innerHTML='<h2>Email verified</h2><p>'+safe(out.notice||'Please sign in to continue.')+'</p><a href="./index.html">Continue →</a>'}catch(ex){error(ex);b.disabled=false}};return
  }
- panel.innerHTML='<nav><button id="loginTab">Sign in</button><button id="joinTab">Create account</button></nav><form id="begin"><h2 id="gateTitle"></h2>'+boxField('email','Email address',160,'email')+'<div id="extra"></div><div id="check"></div><button class="primary">Send verification email →</button></form>';
+ panel.innerHTML='<nav><button type="button" id="loginTab">Sign in</button><button type="button" id="joinTab">Create account</button></nav><form id="begin"><h2 id="gateTitle"></h2>'+boxField('email','Email address',160,'email')+'<div id="extra"></div><div id="check"></div><button class="primary" id="submitGate">Sign in securely</button></form><div class="actions"><button type="button" id="legacyUpgrade">Older client account? Upgrade with email verification</button><button type="button" id="forgotPassword">Forgot password?</button></div>';
  $('joinTab').hidden=!cfg.open;
- let mode;
+ let gateMode='login';
  function tab(join){
-  mode=join?'join':'login';error(null);$('loginTab').setAttribute('aria-pressed',String(!join));$('joinTab').setAttribute('aria-pressed',String(join));
-  $('gateTitle').textContent=join?'Register your details':'Welcome back';
-  $('extra').innerHTML=join?'<div class="fields">'+boxField('name','Full name')+boxField('phone','Mobile with country code',30,'tel')+boxField('company','Organisation or “Individual”',140)+boxField('address','Street address',220)+boxField('city','City')+boxField('state','State or region',90)+boxField('postal','PIN or postal code',16)+boxField('country','Country',75,'text','required value="India"')+'</div><h3>Current location</h3><p class="hint">Share your current coordinates with AssurIntellec. Use your device once or enter the coordinates yourself.</p><button type="button" id="geo">Use my location</button><div class="fields">'+boxField('lat','Latitude',18)+boxField('lng','Longitude',18)+'</div><div class="note">'+safe(cfg.notice)+'</div><label class="tick"><input type="checkbox" name="consent" required>I agree to share these details and current location with AssurIntellec for client service.</label>':'<p class="hint">We will email a private link and code to registered clients. New here? Create an account first.</p>';
-  if(join){
-   const f=$('begin').elements;f.lat.oninput=f.lng.oninput=()=>{$('geo').dataset.device=''};
-   $('geo').onclick=()=>{if(!navigator.geolocation)return error(Error('Enter your coordinates manually.'));navigator.geolocation.getCurrentPosition(p=>{if(!$('geo'))return;f.lat.value=p.coords.latitude.toFixed(6);f.lng.value=p.coords.longitude.toFixed(6);$('geo').dataset.device='yes';$('geo').textContent='Location added';error(null)},()=>error(Error('Location unavailable. Enter current coordinates or grant location access.')),{timeout:10000,maximumAge:0})}
-  }
+  gateMode=join?'join':'login';error(null);$('loginTab').setAttribute('aria-pressed',String(!join));$('joinTab').setAttribute('aria-pressed',String(join));$('legacyUpgrade').hidden=join;$('forgotPassword').hidden=join;
+  $('gateTitle').textContent=join?'Create your client account':'Welcome back';$('submitGate').textContent=join?'Send email verification →':'Continue to two-step login →';
+  $('extra').innerHTML=join?'<div class="fields">'+boxField('name','Full name')+boxField('phone','Mobile with country code',30,'tel')+boxField('company','Organisation or “Individual”',140)+boxField('address','Street address',220)+boxField('city','City')+boxField('state','State or region',90)+boxField('postal','PIN or postal code',16)+boxField('country','Country',75,'text','required value="India"')+boxField('password','Create password',128,'password','minlength="12" autocomplete="new-password" required')+boxField('confirmPassword','Confirm password',128,'password','minlength="12" autocomplete="new-password" required')+'</div><h3>Current location</h3><p class="hint">Share your current coordinates with AssurIntellec. Use your device once or enter the coordinates yourself.</p><button type="button" id="geo">Use my location</button><div class="fields">'+boxField('lat','Latitude',18)+boxField('lng','Longitude',18)+'</div><div class="note">'+safe(cfg.notice)+'</div><label class="tick"><input type="checkbox" name="consent" required>I agree to share these details and current location with AssurIntellec for client service.</label>':'<div class="fields">'+boxField('password','Password',128,'password','autocomplete="current-password" required')+'</div><p class="hint">Sign in with your password and Google Authenticator code. New customers must create an account first.</p>';
+  if(join){const f=$('begin').elements;f.lat.oninput=f.lng.oninput=()=>{$('geo').dataset.device=''};$('geo').onclick=()=>{if(!navigator.geolocation)return error(Error('Enter your coordinates manually.'));navigator.geolocation.getCurrentPosition(p=>{if(!$('geo'))return;f.lat.value=p.coords.latitude.toFixed(6);f.lng.value=p.coords.longitude.toFixed(6);$('geo').dataset.device='yes';$('geo').textContent='Location added';error(null)},()=>error(Error('Location unavailable. Enter current coordinates or grant location access.')),{timeout:10000,maximumAge:0})}}
  }
- $('loginTab').onclick=()=>tab(false);$('joinTab').onclick=()=>tab(true);tab(false);challengeBox('#check');
+ $('loginTab').onclick=()=>{tab(false);challengeBox('#check')};$('joinTab').onclick=()=>{tab(true);challengeBox('#check')};tab(false);challengeBox('#check');
  $('begin').onsubmit=async e=>{
   e.preventDefault();error(null);const f=e.target,b=f.querySelector('.primary');b.disabled=true;
   try{
-   const challenge=window.turnstile?.getResponse(widget);
-   if(!challenge)throw Error('Complete verification first.');
-   const data=Object.fromEntries(new FormData(f));data.mode=mode;data.route=new URLSearchParams(location.search).get("form")||"";data.division=new URLSearchParams(location.search).get("group")||"";data.version=cfg.version;data.consent=!!data.consent;data.location=$('geo')?.dataset.device?'Device':'Manual';
-   await call('begin',data,challenge);
-   panel.innerHTML='<div class="overline">Next step</div><h2>Check your email</h2><p>If your address is eligible, open the verification link and enter the code from that email within 10 minutes. Check your spam folder too.</p><p>New clients must choose Create account. Wait a minute before trying again.</p><a href="./index.html">Start again →</a>'
-  }catch(ex){error(ex);if(widget!=null)turnstile.reset(widget);b.disabled=false}
- }
+   const turnstileToken=window.turnstile?.getResponse(widget);if(!turnstileToken)throw Error('Complete the security check first.');
+   const data=Object.fromEntries(new FormData(f));data.mode=gateMode;data.route=new URLSearchParams(location.search).get('form')||'';data.division=new URLSearchParams(location.search).get('group')||'';data.version=cfg.version;data.consent=!!data.consent;data.location=$('geo')?.dataset.device?'Device':'Manual';
+   if(gateMode==='join'){
+    if(data.password!==data.confirmPassword)throw Error('Passwords do not match.');
+    await call('begin',data,turnstileToken);panel.innerHTML='<div class="overline">Email verification</div><h2>Check your email</h2><p>If registration is eligible, we sent a verification link and six-digit code. Open the link, enter the code and then complete WhatsApp mobile verification.</p><a href="./index.html">Return to account page →</a>';
+   }else{
+    const out=await call('passwordLogin',{email:data.email,password:data.password},turnstileToken);
+    if(out.needsPhone){showPhone(out.phoneChallenge);return}
+    if(out.needsSetup||out.needsTotp){await beginTotp(out.authToken,!!out.needsSetup);return}
+   }
+  }catch(ex){error(ex);if(widget!=null)window.turnstile.reset(widget);b.disabled=false}
+ };
+ $('legacyUpgrade').onclick=async()=>{
+  error(null);const f=$('begin').elements,challenge=window.turnstile?.getResponse(widget);if(!f.email.value||!f.password.value)return error(Error('Enter your existing email address and choose a new password first.'));if(!challenge)return error(Error('Complete the security check first.'));
+  const b=$('legacyUpgrade');b.disabled=true;try{await call('begin',{mode:'login',email:f.email.value,password:f.password.value},challenge);panel.innerHTML='<h2>Check your email</h2><p>We sent an email verification link and code if the account needs upgrading. Open it and follow the instructions.</p><a href="./index.html">Return to login</a>'}catch(ex){error(ex);b.disabled=false;if(widget!=null)window.turnstile.reset(widget)}
+ };
+ $('forgotPassword').onclick=async()=>{
+  error(null);const f=$('begin').elements,challenge=window.turnstile?.getResponse(widget);if(!f.email.value)return error(Error('Enter your account email address first.'));if(!challenge)return error(Error('Complete the security check first.'));
+  const b=$('forgotPassword');b.disabled=true;try{const out=await call('passwordResetStart',{email:f.email.value},challenge);panel.innerHTML='<h2>Check your email</h2><p>'+safe(out.notice)+'</p><a href="./index.html">Return to login</a>'}catch(ex){error(ex);b.disabled=false;if(widget!=null)window.turnstile.reset(widget)}
+ };
 }
 function chooser(kind,id,types,limit){
  return '<form class="upload" data-kind="'+safe(kind)+'" data-id="'+safe(id)+'" data-limit="'+limit+'"><label>'+safe(kind==='Return'?'Upload completed form':kind)+' · '+safe(types.toUpperCase())+' · '+limit+' MB per file<input type="file" required accept=".'+types.split(',').map(t=>t==='jpg'?'jpg,.jpeg':t).join(',.')+'"></label><label class="tick"><input type="checkbox" required>I am authorised to share this file for this request.'+(kind==='Masked Aadhaar'?' I have hidden the first eight digits.':'')+'</label><button>Upload</button></form>'

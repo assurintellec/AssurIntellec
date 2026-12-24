@@ -11,3 +11,6 @@ nav{flex-wrap:wrap}nav button{flex:auto;min-width:90px} [hidden]{display:none!im
 
 #details{white-space:pre-wrap;overflow-wrap:anywhere}#decisions{flex-wrap:wrap}
 #begin .fields,.upload,.upload input,#check,details{margin:17px 0}#account,.upload,#library article,details{overflow-wrap:anywhere}#account{border-bottom:1px solid #dde5e8;padding-bottom:22px}#library article,details{padding:18px;margin:14px 0;background:#f4f7f8;border-radius:14px}summary{cursor:pointer;font-weight:650}#library h3{margin:8px 0 14px}.upload{border-top:1px solid #d6e2e4;padding-top:12px}.upload input{background:white}#account h2{margin:14px 0}#out{margin-left:0;color:#98411d}#verify input{font-size:24px;letter-spacing:.3em}#account .actions button{padding:11px 14px}#services{color:white;background:#116253}
+
+/* Version 4: WhatsApp sender verification action */
+#waSend{display:inline-block;padding:13px 19px;border-radius:10px;background:#116253;color:#fff;font-weight:650;text-decoration:none}#waSend:hover{filter:brightness(1.06)}#waSend:focus-visible{outline:3px solid #e2b765;outline-offset:3px}

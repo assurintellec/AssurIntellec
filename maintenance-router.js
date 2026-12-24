@@ -1,4 +1,5 @@
 import { handleDesk } from './desk-worker.mjs';
+import { handleWhatsAppWebhook } from './accounts.mjs';
 import { routeSeo } from './seo-router.mjs';
 import { handleVisitorCounter } from './visitor-counter.js';
 import { handleAnalyticsRequest } from './visitor-analytics.js';
@@ -8,6 +9,8 @@ export { VisitorCounter } from './visitor-counter.js';
 
 export default {
   async fetch(request, env) {
+    const pathname = new URL(request.url).pathname;
+    if (pathname === '/api/desk/whatsapp') return handleWhatsAppWebhook(request, env);
     const enabled =
       String(env.MAINTENANCE_MODE || "OFF")
         .trim()
