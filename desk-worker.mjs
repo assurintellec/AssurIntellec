@@ -1,3 +1,4 @@
+import {accounts,tables} from './accounts.mjs';
 import catalog from './desk-catalog.mjs';
 const home='https://www.assurintellec.in',url=home+'/desk/index.html';
 const json=(v,status=200)=>Response.json(v,{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff','x-robots-tag':'noindex'}});
@@ -7,7 +8,7 @@ function need(ok,message='Check the submitted details.'){if(!ok)throw Object.ass
 function text(s,len,required=false,multiline=false){const a=String(s??'').trim();need(a.length<=len&&(!required||a)&&!(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(a))&&(multiline||!/[\r\n]/.test(a)));return a}
 function email(x){const s=text(x,160,true).toLowerCase();need(/^[a-z0-9.!#$%&'*+/=?^_\x60{|}~-]+@[a-z0-9.-]+\.[a-z]{2,63}$/i.test(s),'Check the email address.');return s}
 async function digest(s){const a=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return Array.from(new Uint8Array(a),x=>x.toString(16).padStart(2,'0')).join('')}
-const ddl=[
+const ddl=[...tables,
 'CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY, data TEXT NOT NULL)',
 'CREATE TABLE IF NOT EXISTS requests (id TEXT PRIMARY KEY, nonce TEXT UNIQUE, data TEXT NOT NULL, cv TEXT)',
 'CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, item TEXT)',
@@ -24,18 +25,18 @@ async function handle(request,env){
  async function pair(id){const row=await sql('SELECT * FROM agreements WHERE id=?',id).first();return row?{...parse(row.data),state:row.state}:null}
  const get=request.method==='GET';
  need(get||(request.method==='POST'&&(owner||request.headers.get('origin')===home)&&/^application\/json\b/i.test(request.headers.get('content-type')||'')),'Use the official website.');
- need(Number(request.headers.get('content-length')||0)<=1500000);
+ need(Number(request.headers.get('content-length')||0)<=14100000);
  let p={};if(!get){
-  const raw=await request.text();need(raw.length<1500000);p=parse(raw);
+  const raw=await request.text();need(raw.length<14100000);p=parse(raw);
  }
  const {op,data:d}=p;
  if(!get)need(d&&typeof d==='object'&&!Array.isArray(d));
  if(owner&&op==='settings'){
   need(['Yes','No'].includes(d.open)&&['3','7','14','30'].includes(d.days));
-  const c={owner:email(d.owner),reply:email(d.reply),notice:text(d.notice,3000,true,true),rules:text(d.rules,4500,true,true),thanks:text(d.thanks,1200,true,true),days:d.days,paused:text(d.paused,20),open:d.open};
+  const c={ids:d.ids==='Yes'?'Yes':'No',owner:email(d.owner),reply:email(d.reply),notice:text(d.notice,3000,true,true),rules:text(d.rules,4500,true,true),thanks:text(d.thanks,1200,true,true),days:d.days,paused:text(d.paused,20),open:d.open};
   const health=await env.DESK_MAIL.fetch('https://mail.internal/health',{headers:{Authorization:'Bearer '+env.EMAIL_WORKER_TOKEN}});
   need(health.ok&&(await health.json()).ok,'Check your existing mail Worker and EMAIL_WORKER_TOKEN.');
-  await db.batch(ddl.map(s=>sql(s)));
+  await db.batch(ddl.filter(s=>!s.includes(' INDEX ')).map(s=>sql(s)));await db.batch(ddl.filter(s=>s.includes(' INDEX ')).map(s=>sql(s)));
   await sql('INSERT OR REPLACE INTO settings VALUES (1,?)',toJSON(c)).run();return json({ok:true});
  }
  const cfg=parse((await sql('SELECT data FROM settings WHERE id=1').first()).data);
@@ -67,6 +68,8 @@ async function handle(request,env){
   await db.batch([sql("UPDATE sends SET status=?,data=? WHERE id=?",m.status,toJSON(m),m.id),event('mail',m)]);
   return true;
  }
+ const portal=await accounts({op,d,env,request,owner,cfg,sql,db,event,need,text,email,digest,uid,json,version,challenge:p.challenge,now,url,deliver});
+ if(portal instanceof Response)return portal;
  if((owner&&op==='register')||(!owner&&['consult','apply','hire'].includes(op))){
   if(!owner){
    need(cfg.open==='Yes'&&d.consent===true&&d.version===version,'Intake is paused or the notice changed. Refresh to review.');
@@ -74,23 +77,29 @@ async function handle(request,env){
    const t=await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',body:new URLSearchParams({secret:env.DESK_TURNSTILE_SECRET,response:p.challenge})});
    const check=await t.json();need(check.success&&check.hostname==='www.assurintellec.in'&&check.action==='desk','Please retry verification.');
   }
+  const profile=portal?.user;
+  if(!owner){need(profile&&profile.email===email(d.email),'Sign in with the correct email.');d.name=profile.name;d.phone=profile.phone;}
   const kind=owner?d.kind:({consult:'Consulting',apply:'Candidate',hire:'Employer'})[op];
   const hire=kind==='Employer',talent=kind!=='Consulting';
   need(['Consulting','Candidate','Employer'].includes(kind)&&(!hire||owner||d.authorised===true));
   const g=talent?catalog.groups[2]:catalog.groups.find(g=>g.title===d.group);
   need(g&&(owner||available(g)),'This service is unavailable.');
-  const nonce=(owner?'local:':'web:')+text(d.requestId,64,true);
+  const nonce=(owner?'local:':'web:'+profile.id+':')+text(d.requestId,64,true);
   const row=await sql('SELECT id FROM requests WHERE nonce=?',nonce).first();
   if(row)return json({ok:true,receipt:row.id});
   const id=owner?d.id:'AI-'+uid().slice(0,12).toUpperCase();
   need(/^AI-[A-F0-9]{12}$/.test(id));const cv=!owner&&kind==='Candidate'&&d.cv?String(d.cv):'';
   if(cv)need(cv.length<=1398104&&cv.startsWith('JVBERi0')&&/^[A-Za-z0-9+/=]+$/.test(cv)&&atob(cv).length<=1048576,'Choose a PDF up to 1 MB.');
-  const r={id,kind,group:g.title,service:d.general===true?'General enquiry':talent?g.services[hire?0:3]:text(d.service,200,true),name:text(d.name,95,true),company:text(d.company,140,hire),email:email(d.email),phone:text(d.phone,30,!owner),city:text(d.city,100),summary:text(d.summary,2000,true,true),role:text(d.role,125,talent),area:text(d.area,95,talent),skills:text(d.skills,320),experience:text(d.experience,50),openings:text(d.openings,5),created:now(),status:'New',source:owner?'Master + web':'Website',cv:cv?'Yes':'',due:days(1).slice(0,10),verified:'No',notice:owner?'Owner-confirmed contact permission':cfg.notice,consentAt:now()};
+  const clientId=profile?.id||(await sql('SELECT id FROM accounts WHERE email=?',email(d.email)).first())?.id||'';
+  const r={id,kind,clientId,group:g.title,service:d.general===true?'General enquiry':talent?g.services[hire?0:3]:text(d.service,200,true),name:text(d.name,95,true),company:text(d.company,140,hire),email:email(d.email),phone:text(d.phone,30,!owner),city:text(d.city,100),summary:text(d.summary,2000,true,true),role:text(d.role,125,talent),area:text(d.area,95,talent),skills:text(d.skills,320),experience:text(d.experience,50),openings:text(d.openings,5),created:now(),status:'New',source:owner?'Master + web':'Website',cv:cv?'Yes':'',due:days(1).slice(0,10),verified:'No',notice:owner?'Owner-confirmed contact permission':cfg.notice,consentAt:now()};
   need((r.service==='General enquiry'||g.services.includes(r.service))&&(!talent||catalog.areas.includes(r.area)));
   if(!owner)need(/^[\d()+ .-]{7,30}$/.test(r.phone)&&(!hire||/^[1-9]\d{0,3}$/.test(r.openings)),'Check the phone number or vacancy count.');
+  if(g.id==='1'&&g.services.slice(-3).includes(r.service)){
+   for(const key of ['sector','region','budget','timeline','mandate'])r[key]=text(d[key],125);
+  }
   await db.batch([sql('INSERT INTO requests VALUES (?,?,?,?)',id,nonce,toJSON(r),cv),event('register',r)]);
-  const ownerMail={id:id+'-owner',ref:id,contact:cfg.owner,subject:'New '+kind.toLowerCase()+' registration · '+id,body:[r.group,r.service,r.name,r.company,r.email,r.phone,'Open Consulting Desk to review the full request.'].filter(Boolean).join('\n')};
-  const receipt={id:id+'-client',ref:id,contact:r.email,subject:'AssurIntellec | Request received · '+id,body:[cfg.thanks,r.group,r.service,'Your reference is '+id+'.'].join('\n\n')};
+  const ownerMail={id:id+'-owner',ref:id,contact:cfg.owner,subject:'New '+kind.toLowerCase()+' registration · '+id,body:[r.clientId,r.group,r.service,r.name,r.company,r.email,r.phone,'Open Consulting Desk to review the full request.'].filter(Boolean).join('\n')};
+  const receipt={id:id+'-client',ref:id,contact:r.email,subject:'AssurIntellec | Request received · '+id,body:[cfg.thanks,owner&&!clientId?'Create a verified client account with this email to receive documents. '+url:'',r.group,r.service,r.clientId?'Client ID '+r.clientId:'','Your reference is '+id+'.'].join('\n\n')};
   await Promise.all([deliver(ownerMail,'owner'),deliver(receipt,'receipt')]);
   return json({ok:true,receipt:id});
  }
@@ -101,6 +110,7 @@ async function handle(request,env){
  if(owner&&op==='retry'){
   const row=await sql('SELECT * FROM sends WHERE id=?',d.id).first();
   need(row&&row.status==='Check delivery','Check the message history before retrying.');
+  if(row.id.startsWith('file_')){const paper=await sql('SELECT data FROM papers WHERE id=?',row.id.slice(5)).first();need(paper&&parse(paper.data).status!=='Removed','This file was removed.')}
   if(row.pair){const a=await pair(row.pair);need(a&&(row.kind==='terms'?a.state==='Waiting'&&a.expires>now():a.state==='Agreed'),'This introduction is no longer active.')}
   if(row.kind==='quote')need(Date.parse(parse(row.data).due+'T23:59:59+05:30')>=Date.now(),'This quotation expired.');
   await deliver(parse(row.data),row.kind,row.pair,true);return json({ok:true});

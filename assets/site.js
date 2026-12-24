@@ -2284,6 +2284,14 @@ function renderPremiumService(service, site) {
     image(licensedHeroPhoto,service.page_title,'ps2-hero-image');
   if(heroVideo&&licensedHeroPhoto)usedServiceImagePaths.add(asset(licensedHeroPhoto));
   const core=arr(service.core_services),focus=arr(service.focus_areas),workflow=arr(service.workflow),deliverables=arr(service.deliverables),audiences=arr(service.audiences),advantages=arr(service.advantages),extras=arr(service.additional_information),approach=arr(service.approach_steps);
+  if(service.slug==='advisory-transactions'){
+    const routes=[
+      ['Company Buy & Sell Consulting','Plan a transaction with an adviser from the first brief to the handover.',['Set acquisition or sale criteria','Coordinate due diligence and next steps']],
+      ['Direct Company Seller','Tell us about your business and preferred sale timetable.',['Record a confidential sale brief','Review interested buyers before an introduction']],
+      ['Direct Company Buyer','Describe the company you want to acquire and your preferred region.',['Set budget and industry criteria','Discuss suitable opportunities with an adviser']]
+    ];
+    routes.forEach(([title,lead,scope])=>{if(!core.some(x=>x.title===title))core.push({title,lead,scope,short_label:'COMPANY TRANSACTIONS',note:'Share a short brief first. Keep confidential documents out of the initial enquiry.'})})
+  }
   const introParas=text(service.intro).split(/\n\s*\n/).filter(Boolean);
   const sectionLabel=(index,title)=>`<div class="ps2-overline"><span class="ps2-overline-index">${e(index)}</span><span>${e(title)}</span></div>`;
   const nav=[['overview','Overview'],['capabilities','Capabilities']];

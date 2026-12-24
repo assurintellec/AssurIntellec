@@ -35,7 +35,10 @@ export default {
     "Divestment & Facility Sale Advisory",
     "Technical Gap & Improvement Assessment",
     "Strategic Partnerships & Business Opportunities",
-    "Project & Transaction Coordination"
+    "Project & Transaction Coordination",
+    "Company Buy & Sell Consulting",
+    "Direct Company Seller",
+    "Direct Company Buyer"
    ],
    "steps": [
     "Understand the Opportunity",

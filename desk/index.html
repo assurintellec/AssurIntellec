@@ -4,10 +4,10 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex, nofollow">
 <title>Client Services | AssurIntellec</title><link rel="icon" href="./brand.png">
-<link rel="stylesheet" href="./forms.css"><script src="./forms.js?v=2" defer></script>
+<link rel="stylesheet" href="./forms.css?v=3"><script src="./forms.js?v=3" defer></script>
 </head>
 <body>
-<header><a href="/" class="brand"><img src="./brand.png" width="52" height="52" alt="">AssurIntellec<sup>™</sup></a><a href="/services.html">All services ↗</a></header>
+<header><a href="/" class="brand"><img src="./brand.png" width="52" height="52" alt="">AssurIntellec<sup>™</sup></a><a href="/services.html">All services</a></header>
 <main>
 <aside>
 <div class="overline">Consulting services</div>
@@ -18,9 +18,9 @@
 </aside>
 <section class="page">
 <div id="notice" role="status">Opening the service desk…</div>
-<div id="forms" hidden>
+<section id="account" hidden></section><section id="library" hidden></section><div id="forms"  hidden>
 <nav><button type="button" id="consult">Request a service</button><button type="button" id="apply">Apply for a job</button><button type="button" id="hire">Register a vacancy</button></nav>
-<form id="registration">
+<form id="registration"><div id="transaction" hidden></div>
 <h2 id="title">Your application</h2>
 <div class="fields">
 <label class="wide consulting">Division<select required name="group"></select></label><label class="wide consulting">Service<select required name="service"></select></label><label class="wide business">Company name<input name="company" maxlength="140" autocomplete="organization" required></label>
