@@ -86,8 +86,8 @@ async function makePhoneChallenge(profile,env,sql,stamp,digest,uid){
  const phone=normalizePhone(profile.phone),waPhone=normalizePhone(env.WA_BUSINESS_PHONE);if(!env.WA_BUSINESS_PHONE||!/^\d{10,15}$/.test(waPhone)||!/^\d{10,15}$/.test(phone))return {configured:false,phoneVerified:false};
  await sql('DELETE FROM phone_challenges WHERE client=? AND verified=0',profile.id).run();
  const code=uid().slice(0,16).toUpperCase(),pollToken=uid()+uid(),challengeId=uid();
- await sql('INSERT INTO phone_challenges(id,client,phone,code_hash,poll_hash,expires,attempts,verified) VALUES(?,?,?,?,?,?,0,0)',challengeId,profile.id,phone,await digest('WA:'+code+env.DESK_MASTER),await digest(pollToken),stamp+10*60*1000).run();
- return {configured:true,code,pollToken,whatsappPhone:waPhone,whatsappUrl:'https://wa.me/'+waPhone+'?text='+encodeURIComponent('VERIFY '+code),expiresAt:new Date(stamp+10*60*1000).toISOString()}
+ await sql('INSERT INTO phone_challenges(id,client,phone,code_hash,poll_hash,expires,attempts,verified) VALUES(?,?,?,?,?,?,0,0)',challengeId,profile.id,phone,await digest('WA:'+code+env.DESK_MASTER),await digest(pollToken),stamp+5*60*1000).run();
+ return {configured:true,code,pollToken,whatsappPhone:waPhone,whatsappUrl:'https://wa.me/'+waPhone+'?text='+encodeURIComponent('VERIFY '+code),expiresAt:new Date(stamp+5*60*1000).toISOString()}
 }
 async function verifyTurnstile(challenge,env,need){
  need(typeof challenge==='string'&&challenge.length>0&&challenge.length<2049,'Please complete verification.');
@@ -104,9 +104,12 @@ export async function accounts(o){
  }
  const getProfile=async row=>row?{...JSON.parse(row.data),id:row.id,email:row.email}:null;
  const obtain=async id=>getProfile(await sql('SELECT * FROM accounts WHERE id=?',id).first());
+ // Only fixed event categories and a client reference go to the desktop.
+ const security=(client,action)=>event('account-security',{client,event:action,at:now()});
  async function createSession(profile,extra={}){
   const key=uid()+uid();
-  await sql('INSERT INTO sessions VALUES(?,?,?)',await digest(key),profile.id,stamp+4*3600000).run();
+  const action=extra.recoveryUsed?'recovery_login':extra.recoveryCodes?'enrolled':'login';
+  await db.batch([sql('INSERT INTO sessions VALUES(?,?,?)',await digest(key),profile.id,stamp+4*3600000),security(profile.id,action)]);
   return result({profile,...extra},key,14400)
  }
  async function issueRecoveryCodes(client){
@@ -147,8 +150,11 @@ export async function accounts(o){
   const mail=email(d.email);need(['join','login'].includes(d.mode));await requireTurnstile();
   let profile=null;
   if(d.mode==='join'){
+   // A temporary allow-list keeps new registrations restricted during a staged rollout.
+   if(env.DESK_PILOT_EMAIL) need(mail===String(env.DESK_PILOT_EMAIL).trim().toLowerCase(),'New accounts are limited to the trial address during setup.');
+   need(env.WA_APP_SECRET&&env.WA_WEBHOOK_VERIFY_TOKEN,'Mobile verification is not configured yet.');
    need(cfg.open==='Yes'&&d.consent===true&&d.version===version,'Check the current privacy notice and registration status.');
-   need(typeof d.password==='string'&&d.password.length>=12&&d.password.length<=128&&d.password===d.confirmPassword,'Use a password of at least 12 characters and confirm it.');
+   need(typeof d.password==='string'&&d.password.length>=15&&d.password.length<=128&&d.password===d.confirmPassword,'Use a password of at least 15 characters and confirm it.');
    need(/^\d{10,15}$/.test(normalizePhone(env.WA_BUSINESS_PHONE)),'WhatsApp mobile verification is not configured yet. Please contact AssurIntellec.');
    profile={};for(const [k,l] of Object.entries({name:95,company:140,phone:30,address:220,city:95,state:90,postal:16,country:75}))profile[k]=text(d[k],l,true);
    need(/^\+?[\d ()-]{8,24}$/.test(profile.phone)&&/^\d{10,15}$/.test(profile.phone.replace(/\D/g,'')),'Enter a mobile number with country code.');
@@ -166,17 +172,17 @@ export async function accounts(o){
    const cred=await sql('SELECT client FROM credentials WHERE client=?',existing.id).first();
    if(cred)need(false,'Use your password and authenticator code to sign in.');
    need(/^\d{10,15}$/.test(normalizePhone(env.WA_BUSINESS_PHONE)),'WhatsApp mobile verification is not configured yet. Please contact AssurIntellec.');
-   need(typeof d.password==='string'&&d.password.length>=12&&d.password.length<=128,'For account security upgrade, enter a new password of at least 12 characters.')
+   need(typeof d.password==='string'&&d.password.length>=15&&d.password.length<=128,'For account security upgrade, enter a new password of at least 15 characters.')
    profile={upgradePasswordHash:await hashPassword(d.password)};
   }
   if(!profile&&!existing)return json({ok:true});
   const token=uid()+uid(),code=otp(),hash=await digest(token),proof=await digest(token+code+env.DESK_MASTER);
-  const claim=await sql('INSERT INTO pending VALUES(?,?,?,?,?,0,?) ON CONFLICT(email) DO UPDATE SET token=excluded.token,proof=excluded.proof,profile=excluded.profile,expires=excluded.expires,attempts=0,sent=excluded.sent WHERE pending.sent<=?',hash,mail,proof,profile?JSON.stringify(profile):'',stamp+600000,stamp,stamp-60000).run();
+  const claim=await sql('INSERT INTO pending VALUES(?,?,?,?,?,0,?) ON CONFLICT(email) DO UPDATE SET token=excluded.token,proof=excluded.proof,profile=excluded.profile,expires=excluded.expires,attempts=0,sent=excluded.sent WHERE pending.sent<=?',hash,mail,proof,profile?JSON.stringify(profile):'',stamp+900000,stamp,stamp-60000).run();
   if(!claim.meta.changes)return json({ok:true});
   const requested=['hire','apply'].includes(d.route)?'?form='+d.route:/^[0-6]$/.test(d.division)?'?group='+d.division:'';
   const link=url+requested+'#verify='+token;
-  const body='Open this link and enter the six-digit code within 10 minutes.\n\n'+link+'\n\nCode '+code+'\n\nIf you did not request this email, ignore it. Never share the link or code.';
-  const res=await env.DESK_MAIL.fetch('https://mail.internal/send',{method:'POST',headers:{Authorization:'Bearer '+env.EMAIL_WORKER_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({to:mail,subject:'AssurIntellec | Verify your email',body,html:'<h2>AssurIntellec</h2><p><a href="'+link+'">Verify email and continue</a></p><p>Use this six-digit code within 10 minutes.</p><h1>'+code+'</h1><p>Ignore this message if you did not request it. Never share your code or link.</p>',fromName:'AssurIntellec',replyTo:cfg.reply})});
+  const body='Open this link and enter the six-digit code within 15 minutes.\n\n'+link+'\n\nCode '+code+'\n\nIf you did not request this email, ignore it. Never share the link or code.';
+  const res=await env.DESK_MAIL.fetch('https://mail.internal/send',{method:'POST',headers:{Authorization:'Bearer '+env.EMAIL_WORKER_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({to:mail,subject:'AssurIntellec | Verify your email',body,html:'<h2>AssurIntellec</h2><p><a href="'+link+'">Verify email and continue</a></p><p>Use this six-digit code within 15 minutes.</p><h1>'+code+'</h1><p>Ignore this message if you did not request it. Never share your code or link.</p>',fromName:'AssurIntellec',replyTo:cfg.reply})});
   need(res.ok&&(await res.json()).success,'Verification mail could not be confirmed. Please retry after a minute.');return json({ok:true})
  }
  if(op==='verify'&&!owner){
@@ -201,7 +207,7 @@ export async function accounts(o){
     welcome=!!made.meta.changes;const account=await sql('SELECT * FROM accounts WHERE email=?',row.email).first();need(account,'Registration could not be completed.');
     if(welcome){await sql('INSERT INTO credentials(client,password_hash,totp_cipher,totp_enabled,last_step,updated) VALUES(?,?,NULL,0,0,?)',account.id,passwordHash,stamp).run();await event('account',await getProfile(account)).run()}
     const profile=await getProfile(account);phoneChallenge=await startPhone(profile);
-    if(welcome){const ref=profile.id;await Promise.all([deliver({id:ref+'-new',ref,contact:cfg.owner,subject:'Verified client · '+ref,body:profile.name+'\n'+profile.company+'\n'+profile.email+'\n'+profile.phone+'\nReview this account in Clients.'},'owner'),deliver({id:ref+'-welcome',ref,contact:profile.email,subject:'AssurIntellec | Email verified – finish mobile verification',body:'Your email is verified. Finish mobile verification by sending the code on WhatsApp from your registered number.\n'+url},'owner')])}
+    if(welcome){const ref=profile.id;await Promise.all([deliver({id:ref+'-new',ref,contact:cfg.owner,subject:'Client email verified · '+ref,body:profile.name+'\n'+profile.company+'\n'+profile.email+'\n'+profile.phone+'\nReview this account in Clients.'},'owner'),deliver({id:ref+'-welcome',ref,contact:profile.email,subject:'AssurIntellec | Email verified – finish mobile verification',body:'Your email is verified. Finish mobile verification by sending the code on WhatsApp from your registered number.\n'+url},'owner')])}
    }
   }else{
    const account=await sql('SELECT * FROM accounts WHERE email=?',row.email).first();need(account,bad);
@@ -221,6 +227,7 @@ export async function accounts(o){
   for(const [key,max] of [[ip,25],[await digest(mail+Math.floor(stamp/3600000)),8]]){const count=await sql('INSERT INTO limits VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET count=count+1,expires=excluded.expires RETURNING count',key,stamp+3600000).first();need(count.count<=max,'Too many sign-in attempts. Try again later.')}
   const account=await sql('SELECT * FROM accounts WHERE email=?',mail).first();const profile=await getProfile(account);const cred=account?await sql('SELECT * FROM credentials WHERE client=?',account.id).first():null;
   const valid=await checkPassword(String(d.password||''),cred?.password_hash||'pbkdf2-sha256$600000$00000000000000000000000000000000$'+('0'.repeat(64)));
+  if(account&&cred&&!valid)await security(account.id,'password_failed').run();
   need(account&&cred&&valid,'Email or password is incorrect.');
   if(profile.phoneVerified!==true){const phoneChallenge=await startPhone(profile);return json({ok:true,needsPhone:true,phoneChallenge})}
   const kind=cred.totp_enabled===1?'totp':'setup',authToken=await newAuthChallenge(profile,kind);
@@ -234,21 +241,24 @@ export async function accounts(o){
  }
  if(op==='totpEnable'&&!owner){
   const row=await authRow(d.authToken,'setup');need(row?.secret,'Authenticator setup expired. Sign in again.');
-  const secret=await decryptTOTP(row.secret,row.client,env),step=await verifyTOTP(secret,d.code,0);if(!step){await sql('UPDATE auth_challenges SET attempts=attempts+1 WHERE token=?',row.token).run();const a=await sql('SELECT attempts FROM auth_challenges WHERE token=?',row.token).first();if(!a||a.attempts>=5)await sql('DELETE FROM auth_challenges WHERE token=?',row.token).run();need(false,'Invalid authenticator code. Start sign-in again after five unsuccessful attempts.')} 
-  await sql('UPDATE credentials SET totp_cipher=?,totp_enabled=1,last_step=?,updated=? WHERE client=?',row.secret,step,stamp,row.client).run();await sql('DELETE FROM auth_challenges WHERE token=?',row.token).run();const codes=await issueRecoveryCodes(row.client);return await createSession(await obtain(row.client),{recoveryCodes:codes})
+  const secret=await decryptTOTP(row.secret,row.client,env),step=await verifyTOTP(secret,d.code,0);if(!step){await sql('UPDATE auth_challenges SET attempts=attempts+1 WHERE token=?',row.token).run();const a=await sql('SELECT attempts FROM auth_challenges WHERE token=?',row.token).first();if(!a||a.attempts>=5)await sql('DELETE FROM auth_challenges WHERE token=?',row.token).run();await security(row.client,'setup_failed').run();need(false,'Invalid authenticator code. Start sign-in again after five unsuccessful attempts.')} 
+  const applied=await sql("UPDATE credentials SET totp_cipher=?,totp_enabled=1,last_step=?,updated=? WHERE client=? AND totp_enabled=0 AND EXISTS (SELECT 1 FROM auth_challenges WHERE token=? AND client=? AND expires>? AND attempts<5)",row.secret,step,stamp,row.client,row.token,row.client,Date.now()).run();
+  need(applied.meta.changes===1,'Authenticator setup expired. Sign in again.');await sql('DELETE FROM auth_challenges WHERE token=?',row.token).run();const codes=await issueRecoveryCodes(row.client);return await createSession(await obtain(row.client),{recoveryCodes:codes})
  }
  if(op==='totpVerify'&&!owner){
   const row=await authRow(d.authToken,'totp');need(row,'Authenticator challenge expired. Sign in again.');
   const cred=await sql('SELECT * FROM credentials WHERE client=? AND totp_enabled=1',row.client).first();need(cred?.totp_cipher,'Authenticator is not configured.');
-  const secret=await decryptTOTP(cred.totp_cipher,row.client,env),step=await verifyTOTP(secret,d.code,cred.last_step);if(!step){await sql('UPDATE auth_challenges SET attempts=attempts+1 WHERE token=?',row.token).run();const a=await sql('SELECT attempts FROM auth_challenges WHERE token=?',row.token).first();if(!a||a.attempts>=5)await sql('DELETE FROM auth_challenges WHERE token=?',row.token).run();need(false,'Invalid authenticator code. Try again or use a recovery code.')}
-  await sql('UPDATE credentials SET last_step=?,updated=? WHERE client=?',step,stamp,row.client).run();await sql('DELETE FROM auth_challenges WHERE token=?',row.token).run();return await createSession(await obtain(row.client))
+  const secret=await decryptTOTP(cred.totp_cipher,row.client,env),step=await verifyTOTP(secret,d.code,cred.last_step);if(!step){await sql('UPDATE auth_challenges SET attempts=attempts+1 WHERE token=?',row.token).run();const a=await sql('SELECT attempts FROM auth_challenges WHERE token=?',row.token).first();if(!a||a.attempts>=5)await sql('DELETE FROM auth_challenges WHERE token=?',row.token).run();await security(row.client,'totp_failed').run();need(false,'Invalid authenticator code. Try again or use a recovery code.')}
+  const applied=await sql("UPDATE credentials SET last_step=?,updated=? WHERE client=? AND last_step<? AND EXISTS (SELECT 1 FROM auth_challenges WHERE token=? AND client=? AND expires>? AND attempts<5)",step,stamp,row.client,step,row.token,row.client,Date.now()).run();
+  need(applied.meta.changes===1,'Use a fresh authenticator code.');await sql('DELETE FROM auth_challenges WHERE token=?',row.token).run();return await createSession(await obtain(row.client))
  }
  if(op==='recoveryVerify'&&!owner){
   const row=await authRow(d.authToken,'totp');need(row,'Authenticator challenge expired. Sign in again.');
   const code=String(d.code||'').toUpperCase().replace(/\s/g,'');need(/^[A-F0-9]{4}(-[A-F0-9]{4}){3}$/.test(code),'Enter one of your unused recovery codes.');
   const codeHash=await digest('RECOVERY:'+row.client+':'+code),saved=await sql('SELECT client FROM recovery_codes WHERE client=? AND code_hash=?',row.client,codeHash).first();
-  if(!saved){await sql('UPDATE auth_challenges SET attempts=attempts+1 WHERE token=?',row.token).run();const a=await sql('SELECT attempts FROM auth_challenges WHERE token=?',row.token).first();if(!a||a.attempts>=5)await sql('DELETE FROM auth_challenges WHERE token=?',row.token).run();need(false,'Recovery code invalid or already used.')}
-  await sql('DELETE FROM recovery_codes WHERE client=? AND code_hash=?',row.client,codeHash).run();await sql('DELETE FROM auth_challenges WHERE token=?',row.token).run();return await createSession(await obtain(row.client),{recoveryUsed:true})
+  if(!saved){await sql('UPDATE auth_challenges SET attempts=attempts+1 WHERE token=?',row.token).run();const a=await sql('SELECT attempts FROM auth_challenges WHERE token=?',row.token).first();if(!a||a.attempts>=5)await sql('DELETE FROM auth_challenges WHERE token=?',row.token).run();await security(row.client,'recovery_failed').run();need(false,'Recovery code invalid or already used.')}
+  const used=await sql("DELETE FROM recovery_codes WHERE client=? AND code_hash=? AND EXISTS (SELECT 1 FROM auth_challenges WHERE token=? AND client=? AND expires>? AND attempts<5)",row.client,codeHash,row.token,row.client,Date.now()).run();
+  need(used.meta.changes===1,'Recovery code invalid or already used.');await sql('DELETE FROM auth_challenges WHERE token=?',row.token).run();return await createSession(await obtain(row.client),{recoveryUsed:true})
  }
  if(op==='passwordResetStart'&&!owner){
   await requireTurnstile();const mail=email(d.email),account=await sql('SELECT * FROM accounts WHERE email=?',mail).first();
@@ -257,11 +267,17 @@ export async function accounts(o){
   return json({ok:true,notice:'If the account exists, a password reset email has been sent.'})
  }
  if(op==='passwordResetFinish'&&!owner){
-  need(/^[a-f0-9]{64}$/.test(d.token)&&typeof d.password==='string'&&d.password.length>=12&&d.password.length<=128,'Use a password of at least 12 characters.');
+  need(/^[a-f0-9]{64}$/.test(d.token)&&typeof d.password==='string'&&d.password.length>=15&&d.password.length<=128,'Use a password of at least 15 characters.');
   const row=await sql('SELECT * FROM password_resets WHERE token=? AND expires>? ',await digest(d.token),stamp).first();need(row,'Password reset link is invalid or expired.');
-  const hash=await hashPassword(d.password);await sql('UPDATE credentials SET password_hash=?,updated=? WHERE client=?',hash,stamp,row.client).run();await sql('DELETE FROM password_resets WHERE token=?',await digest(d.token)).run();await sql('DELETE FROM sessions WHERE client=?',row.client).run();await sql('DELETE FROM auth_challenges WHERE client=?',row.client).run();return json({ok:true,notice:'Password updated. Sign in with your new password and authenticator.'})
+  const hash=await hashPassword(d.password);
+  const consumed=await sql('DELETE FROM password_resets WHERE token=? AND expires>?',await digest(d.token),Date.now()).run();
+  need(consumed.meta.changes===1,'Password reset link is invalid or expired.');
+  await db.batch([sql('UPDATE credentials SET password_hash=?,updated=? WHERE client=?',hash,stamp,row.client),sql('DELETE FROM sessions WHERE client=?',row.client),sql('DELETE FROM auth_challenges WHERE client=?',row.client),security(row.client,'password_reset')]);return json({ok:true,notice:'Password updated. Sign in with your new password and authenticator.'})
  }
- if(op==='logout'&&!owner){if(session)await sql('DELETE FROM sessions WHERE token=?',await digest(session)).run();return result({})}
+ if(op==='logout'&&!owner){if(session){
+    const ended=await sql('DELETE FROM sessions WHERE token=? RETURNING client,expires',await digest(session)).first();
+    if(ended&&ended.expires>stamp)await security(ended.client,'logout').run()
+   }return result({})}
  if(['consult','apply','hire'].includes(op)&&!owner)return {user:await current()};
  if(op==='me'&&!owner){
   const profile=await current(),papers=(await sql('SELECT data FROM papers WHERE client=? ORDER BY rowid DESC',profile.id).all()).results.map(r=>JSON.parse(r.data)).filter(r=>r.status!=='Removed');
@@ -343,7 +359,11 @@ export async function handleWhatsAppWebhook(request,env){
  let payload;try{payload=JSON.parse(raw)}catch{return new Response('Invalid JSON',{status:400})}
  const db=env.DESK_DB,sql=(s,...args)=>db.prepare(s).bind(...args),digest=async s=>HEX(new Uint8Array(await crypto.subtle.digest('SHA-256',encode.encode(s))));
  const messages=[];
- for(const entry of payload.entry||[])for(const change of entry.changes||[])for(const msg of change.value?.messages||[])messages.push(msg);
+ for(const entry of payload.entry||[])for(const change of entry.changes||[]){
+  const receiver=normalizePhone(change.value?.metadata?.display_phone_number);
+  if(change.field!=='messages'||!receiver||receiver!==normalizePhone(env.WA_BUSINESS_PHONE))continue;
+  for(const msg of change.value?.messages||[])messages.push(msg)
+ }
  for(const msg of messages){
   if(msg.type!=='text'||!msg.from||typeof msg.text?.body!=='string')continue;
   const match=msg.text.body.trim().match(/^VERIFY\s+([A-F0-9]{16})$/i);if(!match)continue;
@@ -359,9 +379,9 @@ export async function handleWhatsAppWebhook(request,env){
   const profilePhone=String(profile.phone||'').replace(/\D/g,'');if(profilePhone!==from)continue;
   profile.phoneVerified=true;profile.mobileVerifiedAt=new Date().toISOString();
   await db.batch([
-   sql('UPDATE accounts SET data=? WHERE id=?',JSON.stringify(profile),row.client),
-   sql('UPDATE phone_challenges SET verified=1 WHERE id=? AND verified=0',row.id),
-   sql('INSERT INTO events(kind,item) VALUES(?,?)','account-security',JSON.stringify({client:row.client,event:'mobile_verified',at:new Date().toISOString()}))
+   sql('UPDATE phone_challenges SET verified=1 WHERE id=? AND verified=0 AND expires>?',row.id,Date.now()),
+   sql('UPDATE accounts SET data=? WHERE id=? AND changes()=1',JSON.stringify(profile),row.client),
+   sql("INSERT INTO events(kind,item) SELECT ?,? WHERE changes()=1",'account-security',JSON.stringify({client:row.client,event:'mobile_verified',at:profile.mobileVerifiedAt}))
   ]);
  }
  return new Response('EVENT_RECEIVED',{status:200,headers:{'content-type':'text/plain','cache-control':'no-store'}})

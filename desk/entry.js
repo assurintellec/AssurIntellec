@@ -15,14 +15,6 @@ async function setUp(){
   bar.innerHTML='<div><small>ASSURINTELLEC &nbsp; / &nbsp; CLIENT SERVICES</small><strong>How can we help?</strong></div><a href="'+serviceURL+(group?'?group='+group.id:'')+'">Client account ↗</a>'+(talent?'<a href="'+serviceURL+'?form=apply">Apply for a job ↗</a><a href="'+serviceURL+'?form=hire">Register a vacancy ↗</a>':'');
   if(previous)previous.replaceWith(bar);else before.before(bar)
  }
- function attach(){
- const f=document.getElementById('contactForm');if(!f||f.dataset.desk)return;
- f.dataset.desk='1';
- const panel=document.createElement('div');panel.className='desk-note';panel.style.gridColumn='1/-1';
- const a=document.createElement('a');a.href=serviceURL;a.textContent=cfg.open?'Sign in or register to send your enquiry →':'Open client account →';
- panel.append(a);f.replaceChildren(panel);
- f.addEventListener('submit',e=>{e.stopImmediatePropagation();e.preventDefault();location.assign(serviceURL)},true)
- }
- attach();new MutationObserver(attach).observe(document.body,{childList:true,subtree:true});
+ // The existing public enquiry form has its own independent submission handler.
 }
 setUp().catch(()=>{});
