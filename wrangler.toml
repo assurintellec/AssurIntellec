@@ -20,3 +20,11 @@ class_name = "VisitorCounter"
 [[migrations]]
 tag = "visitor-counter-v1"
 new_sqlite_classes = ["VisitorCounter"]
+[[d1_databases]]
+binding = "DESK_DB"
+database_name = "assurintellec-consulting"
+database_id = "10d897db-5384-4c7e-bddb-384dbc379858"
+
+[[services]]
+binding = "DESK_MAIL"
+service = "assurintellec-titan-mail"
