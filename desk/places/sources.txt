@@ -1,0 +1,18 @@
+AssurIntellec registration address suggestions
+Data snapshot: 27 December 2026
+
+Country, region, populated place and postal data adapted from GeoNames.
+https://www.geonames.org/  |  https://www.geonames.org/export/
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+Sources: countryInfo.txt, admin1CodesASCII.txt, cities500.zip and the postal
+allCountries.zip (https://download.geonames.org/export/zip/).
+Changes include selecting mailing names, grouping cities by region, matching
+postal codes to likely places and compressing data into regional files.
+Coverage varies. Some countries include only postal prefixes. A postal area
+can serve multiple locations. Suggestions are editable and are not proof of
+residence or delivery. No location lookup is sent to GeoNames.
+
+Calling regions and number formatting use libphonenumber-js 1.13.19.
+See ../vendor/phone-licenses.txt for the MIT and Apache license notices.

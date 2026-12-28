@@ -14,3 +14,28 @@ nav{flex-wrap:wrap}nav button{flex:auto;min-width:90px} [hidden]{display:none!im
 
 /* Version 4: WhatsApp sender verification action */
 #waSend{display:inline-block;padding:13px 19px;border-radius:10px;background:#116253;color:#fff;font-weight:650;text-decoration:none}#waSend:hover{filter:brightness(1.06)}#waSend:focus-visible{outline:3px solid #e2b765;outline-offset:3px}
+
+/* Client sign-up: phone, postal suggestions and editable city picker. */
+#begin .fields > *{min-width:0}
+#begin select{height:47px;text-overflow:ellipsis}
+#begin .field-note{font-size:13px;font-weight:450;line-height:1.55;color:#496179;margin:-6px 0 0}
+#begin .field-note[data-kind=found]{padding:9px 12px;border-radius:8px;background:#edf8f4;color:#115847}
+#begin .field-note[data-kind=invalid]{color:#933b1a}
+#begin .address-group{border-block:1px solid #e0e7ed;padding:19px 0 14px;margin:21px 0 0}
+#begin .address-group h3{margin:0}
+#begin .address-group .fields{margin-bottom:3px}
+#begin .address-credit{display:block;margin-top:9px;text-align:right;font-size:11px;color:#586d7e}
+#begin .address-credit a,#account #useList{color:#126253;text-decoration:underline;text-underline-offset:2px}
+#begin .no-postal{display:flex;align-items:center;font-weight:450;gap:8px}
+#begin .no-postal input{margin:0}
+#account #useList{margin:6px 0 0;background:none;padding:3px 0;font-size:13px}
+#begin .city-picker{position:relative;font-size:13px;font-weight:650}
+#begin .city-control{position:relative;margin-top:6px}
+#begin #addressCity{margin:0;padding-right:44px}
+#account #cityToggle{position:absolute;right:1px;top:1px;bottom:1px;display:grid;place-items:center;background:none;padding:0;width:42px;color:#183852}
+#account #cityToggle:disabled{visibility:hidden}
+#begin #cityChoices{position:absolute;inset:auto 0 auto 0;top:calc(100% + 5px);z-index:5;overflow-y:auto;overscroll-behavior:contain;max-height:min(260px,35vh);background:white;border:1px solid #c2cedb;border-radius:9px;padding:4px;box-shadow:0 9px 30px #10294226}
+#begin #cityChoices [role=option]{padding:10px 12px;border-radius:6px;cursor:pointer;font-size:15px;font-weight:450}
+#begin #cityChoices [role=option]:hover,#begin #cityChoices [aria-selected=true]{background:#e7f4f0;color:#105747}
+#begin #submitGate{width:100%}
+@media(max-width:800px){#begin select{height:49px}#begin #cityChoices [role=option]{min-height:44px}}
