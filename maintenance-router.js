@@ -6,6 +6,7 @@ import { handleAnalyticsRequest } from './visitor-analytics.js';
 import { handleNewsletterRequest } from './newsletter-proxy.js';
 import { handleEmailFooterStatus } from './email-footer-status.js';
 export { VisitorCounter } from './visitor-counter.js';
+export { DeskPassword } from './cloudflare-worker/desk-password.mjs';
 
 export default {
   async fetch(request, env) {

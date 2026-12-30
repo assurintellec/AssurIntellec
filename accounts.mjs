@@ -42,18 +42,32 @@ function otp(){
 const HEX=b=>Array.from(b,x=>x.toString(16).padStart(2,'0')).join('');
 const UNHEX=s=>Uint8Array.from(String(s).match(/.{2}/g)||[],x=>parseInt(x,16));
 const safeEqual=(a,b)=>{a=String(a);b=String(b);if(a.length!==b.length)return false;let n=0;for(let i=0;i<a.length;i++)n|=a.charCodeAt(i)^b.charCodeAt(i);return n===0};
-async function hashPassword(password){
- const salt=crypto.getRandomValues(new Uint8Array(16));
- const key=await crypto.subtle.importKey('raw',encode.encode(password),'PBKDF2',false,['deriveBits']);
- const bits=new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},key,256));
- return 'pbkdf2-sha256$600000$'+HEX(salt)+'$'+HEX(bits)
+// Derivation stays inside the Worker project. Keep existing credential format,
+// UTF-8 encoding, random 16-byte salt and the full 600,000 PBKDF2 rounds.
+async function passwordBits(env,password,salt){
+ const bytes=encode.encode(password);
+ try{
+  // Spread independent computations across a small bounded pool. No client identifiers.
+  const lane=crypto.getRandomValues(new Uint8Array(1))[0]%16;
+  const ns=env.DESK_PASSWORD;
+  const stub=ns.get(ns.idFromName('desk-password-v1-'+lane));
+  const bits=await stub.derive(bytes,salt);
+  if(!(bits instanceof Uint8Array)||bits.byteLength!==32)throw new Error('Invalid password service reply');
+  return bits;
+ }finally{bytes.fill(0)}
 }
-async function checkPassword(password,stored){
- const [scheme,iterations,saltHex,hashHex]=String(stored||'').split('$');
- if(scheme!=='pbkdf2-sha256'||iterations!=='600000'||!/^[a-f0-9]{32}$/.test(saltHex||'')||!/^[a-f0-9]{64}$/.test(hashHex||''))return false;
- const key=await crypto.subtle.importKey('raw',encode.encode(password),'PBKDF2',false,['deriveBits']);
- const bits=new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',salt:UNHEX(saltHex),iterations:600000,hash:'SHA-256'},key,256));
- return safeEqual(HEX(bits),hashHex)
+async function hashPassword(env,password){
+ const salt=crypto.getRandomValues(new Uint8Array(16));
+ const bits=await passwordBits(env,password,salt);
+ try{return 'pbkdf2-sha256$600000$'+HEX(salt)+'$'+HEX(bits)}
+ finally{bits.fill(0)}
+}
+async function checkPassword(env,password,stored){
+ const [scheme,iterations,saltHex,hashHex,...extra]=String(stored||'').split('$');
+ if(scheme!=='pbkdf2-sha256'||iterations!=='600000'||extra.length||!/^[a-f0-9]{32}$/.test(saltHex||'')||!/^[a-f0-9]{64}$/.test(hashHex||''))return false;
+ const bits=await passwordBits(env,password,UNHEX(saltHex));
+ try{return crypto.subtle.timingSafeEqual(bits,UNHEX(hashHex))}
+ finally{bits.fill(0)}
 }
 function base32Encode(bytes){const chars='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';let bits=0,value=0,out='';for(const b of bytes){value=(value<<8)|b;bits+=8;while(bits>=5){out+=chars[(value>>>(bits-5))&31];bits-=5}}if(bits)out+=chars[(value<<(5-bits))&31];return out}
 function base32Decode(s){const chars='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';let bits=0,value=0,out=[];for(const c of s.replace(/=+$/,'').toUpperCase()){const n=chars.indexOf(c);if(n<0)throw new Error('Invalid authenticator secret');value=(value<<5)|n;bits+=5;if(bits>=8){out.push((value>>>(bits-8))&255);bits-=8}}return new Uint8Array(out)}
@@ -183,7 +197,7 @@ export async function accounts(o){
    // Keep an identical public response for existing addresses and fresh signups.
    if(profile){
     stage='password';
-    profile.passwordHash=await hashPassword(d.password);
+    profile.passwordHash=await hashPassword(env,d.password);
     stage='database'
    }
    const existing=await sql('SELECT id FROM accounts WHERE email=?',mail).first();
@@ -193,7 +207,9 @@ export async function accounts(o){
     if(cred)need(false,'Use your password and authenticator code to sign in.');
     need(/^\d{10,15}$/.test(normalizePhone(env.WA_BUSINESS_PHONE)),'WhatsApp mobile verification is not configured yet. Please contact AssurIntellec.');
     need(typeof d.password==='string'&&d.password.length>=15&&d.password.length<=128,'For account security upgrade, enter a new password of at least 15 characters.')
-    profile={upgradePasswordHash:await hashPassword(d.password)};
+    stage='password';
+    profile={upgradePasswordHash:await hashPassword(env,d.password)};
+    stage='database';
    }
    if(!profile&&!existing)return accepted('no-upgrade');
    const token=uid()+uid(),code=otp(),hash=await digest(token),proof=await digest(token+code+env.DESK_MASTER);
@@ -229,7 +245,7 @@ export async function accounts(o){
    return json({ok:false,reference,error:'The mail service did not confirm the email. Check your inbox before trying again. If this continues, contact support.'},503)
   }catch(err){
    const reason=err?.safe?'validation':stage;
-   report(reason+'-failed');
+   report(reason==='password'&&!env.DESK_PASSWORD?'password-binding-missing':reason+'-failed');
    const messages={
     'security-check':'The security check is unavailable. Refresh and try again.',
     database:'Registration storage is unavailable. Please contact support.',
@@ -281,7 +297,7 @@ export async function accounts(o){
   const ip=await digest((request.headers.get('CF-Connecting-IP')||'local')+Math.floor(stamp/3600000));
   for(const [key,max] of [[ip,25],[await digest(mail+Math.floor(stamp/3600000)),8]]){const count=await sql('INSERT INTO limits VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET count=count+1,expires=excluded.expires RETURNING count',key,stamp+3600000).first();need(count.count<=max,'Too many sign-in attempts. Try again later.')}
   const account=await sql('SELECT * FROM accounts WHERE email=?',mail).first();const profile=await getProfile(account);const cred=account?await sql('SELECT * FROM credentials WHERE client=?',account.id).first():null;
-  const valid=await checkPassword(String(d.password||''),cred?.password_hash||'pbkdf2-sha256$600000$00000000000000000000000000000000$'+('0'.repeat(64)));
+  const valid=await checkPassword(env,String(d.password||''),cred?.password_hash||'pbkdf2-sha256$600000$00000000000000000000000000000000$'+('0'.repeat(64)));
   if(account&&cred&&!valid)await security(account.id,'password_failed').run();
   need(account&&cred&&valid,'Email or password is incorrect.');
   if(profile.phoneVerified!==true){const phoneChallenge=await startPhone(profile);return json({ok:true,needsPhone:true,phoneChallenge})}
@@ -324,7 +340,7 @@ export async function accounts(o){
  if(op==='passwordResetFinish'&&!owner){
   need(/^[a-f0-9]{64}$/.test(d.token)&&typeof d.password==='string'&&d.password.length>=15&&d.password.length<=128,'Use a password of at least 15 characters.');
   const row=await sql('SELECT * FROM password_resets WHERE token=? AND expires>? ',await digest(d.token),stamp).first();need(row,'Password reset link is invalid or expired.');
-  const hash=await hashPassword(d.password);
+  const hash=await hashPassword(env,d.password);
   const consumed=await sql('DELETE FROM password_resets WHERE token=? AND expires>?',await digest(d.token),Date.now()).run();
   need(consumed.meta.changes===1,'Password reset link is invalid or expired.');
   await db.batch([sql('UPDATE credentials SET password_hash=?,updated=? WHERE client=?',hash,stamp,row.client),sql('DELETE FROM sessions WHERE client=?',row.client),sql('DELETE FROM auth_challenges WHERE client=?',row.client),security(row.client,'password_reset')]);return json({ok:true,notice:'Password updated. Sign in with your new password and authenticator.'})

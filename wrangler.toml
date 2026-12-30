@@ -28,3 +28,12 @@ database_id = "10d897db-5384-4c7e-bddb-384dbc379858"
 [[services]]
 binding = "DESK_MAIL"
 service = "assurintellec-titan-mail"
+
+# Stateless, internal password computation only. No database or HTTP endpoint.
+[[durable_objects.bindings]]
+name = "DESK_PASSWORD"
+class_name = "DeskPassword"
+
+[[migrations]]
+tag = "desk-password-v1"
+new_sqlite_classes = ["DeskPassword"]
