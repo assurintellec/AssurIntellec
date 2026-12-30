@@ -39,3 +39,12 @@ nav{flex-wrap:wrap}nav button{flex:auto;min-width:90px} [hidden]{display:none!im
 #begin #cityChoices [role=option]:hover,#begin #cityChoices [aria-selected=true]{background:#e7f4f0;color:#105747}
 #begin #submitGate{width:100%}
 @media(max-width:800px){#begin select{height:49px}#begin #cityChoices [role=option]{min-height:44px}}
+
+/* Account verification feedback */
+#submitGate{width:100%;margin-top:12px;min-height:50px}
+#sendState{font-size:14px;color:#17495b;line-height:1.5;margin:14px 0 0}
+#sendState.problem,#fieldIssue{display:block;color:#852f14;background:#fff2eb;padding:10px 14px;border-radius:9px;font-size:14px;overflow-wrap:anywhere}
+#fieldIssue{grid-column:1/-1;margin-top:6px}
+#mailResult .destination{font-weight:650;overflow-wrap:anywhere}
+#mailResult h2:focus{outline:none}
+#retryMail{max-width:100%}

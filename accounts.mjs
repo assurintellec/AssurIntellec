@@ -147,43 +147,98 @@ export async function accounts(o){
   return sql('SELECT * FROM auth_challenges WHERE token=? AND kind=? AND expires>? AND attempts<5',await digest(token),kind,stamp).first()
  };
  if(op==='begin'&&!owner){
-  const mail=email(d.email);need(['join','login'].includes(d.mode));await requireTurnstile();
-  let profile=null;
-  if(d.mode==='join'){
-   // A temporary allow-list keeps new registrations restricted during a staged rollout.
-   if(env.DESK_PILOT_EMAIL) need(mail===String(env.DESK_PILOT_EMAIL).trim().toLowerCase(),'New accounts are limited to the trial address during setup.');
-   need(env.WA_APP_SECRET&&env.WA_WEBHOOK_VERIFY_TOKEN,'Mobile verification is not configured yet.');
-   need(cfg.open==='Yes'&&d.consent===true&&d.version===version,'Check the current privacy notice and registration status.');
-   need(typeof d.password==='string'&&d.password.length>=15&&d.password.length<=128&&d.password===d.confirmPassword,'Use a password of at least 15 characters and confirm it.');
-   need(/^\d{10,15}$/.test(normalizePhone(env.WA_BUSINESS_PHONE)),'WhatsApp mobile verification is not configured yet. Please contact AssurIntellec.');
-   profile={};for(const [k,l] of Object.entries({name:95,company:140,phone:30,address:220,city:95,state:90,postal:16,country:75}))profile[k]=text(d[k],l,true);
-   need(/^\+?[\d ()-]{8,24}$/.test(profile.phone)&&/^\d{10,15}$/.test(profile.phone.replace(/\D/g,'')),'Enter a mobile number with country code.');
-   for(const [k,max] of [['lat',90],['lng',180]]){const n=text(d[k],18,true);need(/^-?\d+(\.\d+)?$/.test(n)&&Math.abs(+n)<=max,'Check current coordinates.');profile[k]=Number(n).toFixed(6)}
-   profile.location=d.location==='Device'?'Device':'Manual';profile.notice=cfg.notice;profile.consentAt=now();profile.created=profile.consentAt;profile.passwordHash=await hashPassword(d.password);
+  // A reference connects the customer's screen to a private, redacted Worker log.
+  const reference=uid().slice(0,12);
+  function report(outcome){console.info(JSON.stringify({event:'desk-email',reference,outcome}))}
+  function accepted(outcome){report(outcome);return json({ok:true,reference})}
+  let stage='input';
+  try{
+   const mail=email(d.email);need(['join','login'].includes(d.mode));stage='security-check';await requireTurnstile();
+   stage='registration-details';
+   let profile=null;
+   if(d.mode==='join'){
+    // A temporary allow-list keeps new registrations restricted during a staged rollout.
+    if(env.DESK_PILOT_EMAIL) need(mail===String(env.DESK_PILOT_EMAIL).trim().toLowerCase(),'New accounts are limited to the trial address during setup.');
+    need(env.WA_APP_SECRET&&env.WA_WEBHOOK_VERIFY_TOKEN,'Mobile verification is not configured yet.');
+    need(cfg.open==='Yes'&&d.consent===true&&d.version===version,'Check the current privacy notice and registration status.');
+    need(typeof d.password==='string'&&d.password.length>=15&&d.password.length<=128&&d.password===d.confirmPassword,'Use a password of at least 15 characters and confirm it.');
+    need(/^\d{10,15}$/.test(normalizePhone(env.WA_BUSINESS_PHONE)),'WhatsApp mobile verification is not configured yet. Please contact AssurIntellec.');
+    profile={};for(const [k,l] of Object.entries({name:95,company:140,phone:30,address:220,city:95,state:90,postal:16,country:75}))profile[k]=text(d[k],l,true);
+    need(/^\+?[\d ()-]{8,24}$/.test(profile.phone)&&/^\d{10,15}$/.test(profile.phone.replace(/\D/g,'')),'Enter a mobile number with country code.');
+    for(const [k,max] of [['lat',90],['lng',180]]){const n=text(d[k],18,true);need(/^-?\d+(\.\d+)?$/.test(n)&&Math.abs(+n)<=max,'Check current coordinates.');profile[k]=Number(n).toFixed(6)}
+    profile.location=d.location==='Device'?'Device':'Manual';profile.notice=cfg.notice;profile.consentAt=now();profile.created=profile.consentAt;
+   }
+   stage='database';
+   const cleanup=()=>db.batch(['pending','sessions','limits','auth_challenges','phone_challenges'].map(t=>sql('DELETE FROM '+t+' WHERE expires<=?',stamp)));
+   try{await cleanup()}catch(err){
+    // Older installations may have settings but no v4 authentication tables.
+    if(!/no such table: (?:main[.])?(?:pending|sessions|limits|auth_challenges|phone_challenges)\b/i.test(String(err?.message)))throw err;
+    await db.batch(tables.map(statement=>sql(statement)));
+    await cleanup()
+   }
+   const ip=await digest((request.headers.get('CF-Connecting-IP')||'local')+Math.floor(stamp/3600000));
+   for(const [key,max] of [[ip,40],[await digest(mail+Math.floor(stamp/3600000)),6]]){
+    const count=await sql('INSERT INTO limits VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET count=count+1,expires=excluded.expires RETURNING count',key,stamp+3600000).first();need(count.count<=max,'Too many requests. Try again later.')
+   }
+   // Keep an identical public response for existing addresses and fresh signups.
+   if(profile){
+    stage='password';
+    profile.passwordHash=await hashPassword(d.password);
+    stage='database'
+   }
+   const existing=await sql('SELECT id FROM accounts WHERE email=?',mail).first();
+   if(existing&&d.mode==='join')return accepted('sign-in-instead');
+   if(existing&&d.mode==='login'){
+    const cred=await sql('SELECT client FROM credentials WHERE client=?',existing.id).first();
+    if(cred)need(false,'Use your password and authenticator code to sign in.');
+    need(/^\d{10,15}$/.test(normalizePhone(env.WA_BUSINESS_PHONE)),'WhatsApp mobile verification is not configured yet. Please contact AssurIntellec.');
+    need(typeof d.password==='string'&&d.password.length>=15&&d.password.length<=128,'For account security upgrade, enter a new password of at least 15 characters.')
+    profile={upgradePasswordHash:await hashPassword(d.password)};
+   }
+   if(!profile&&!existing)return accepted('no-upgrade');
+   const token=uid()+uid(),code=otp(),hash=await digest(token),proof=await digest(token+code+env.DESK_MASTER);
+   const claim=await sql('INSERT INTO pending VALUES(?,?,?,?,?,0,?) ON CONFLICT(email) DO UPDATE SET token=excluded.token,proof=excluded.proof,profile=excluded.profile,expires=excluded.expires,attempts=0,sent=excluded.sent WHERE pending.sent<=?',hash,mail,proof,profile?JSON.stringify(profile):'',stamp+900000,stamp,stamp-60000).run();
+   if(!claim.meta.changes)return accepted('cooldown');
+   const requested=['hire','apply'].includes(d.route)?'?form='+d.route:/^[0-6]$/.test(d.division)?'?group='+d.division:'';
+   const link=url+requested+'#verify='+token;
+   const body='Open this link and enter the six-digit code within 15 minutes.\n\n'+link+'\n\nCode '+code+'\n\nIf you did not request this email, ignore it. Never share the link or code.';
+   stage='mail-service';
+   const controller=new AbortController();
+   const timer=setTimeout(()=>controller.abort(),25000);
+   let failure='mail-unreachable';
+   try{
+    const res=await env.DESK_MAIL.fetch('https://mail.internal/send',{method:'POST',signal:controller.signal,headers:{Authorization:'Bearer '+env.EMAIL_WORKER_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({to:mail,subject:'AssurIntellec | Verify your email',body,html:'<h2>AssurIntellec</h2><p><a href="'+link+'">Verify email and continue</a></p><p>Use this six-digit code within 15 minutes.</p><h1>'+code+'</h1><p>Ignore this message if you did not request it. Never share your code or link.</p>',fromName:'AssurIntellec',replyTo:cfg.reply})});
+    failure='mail-http-'+res.status;
+    if(res.ok){
+     failure='mail-unconfirmed';
+     const response=await res.json();
+     if(response?.success===true)return accepted('accepted-by-mail-service')
+    }
+   }catch{
+    if(controller.signal.aborted)failure='mail-timeout'
+   }finally{clearTimeout(timer)}
+   report(failure);
+   // A missing confirmation may follow actual SMTP acceptance. Let that link
+   // work until its normal expiry or replacement. Never touch a newer request.
+   try{
+    const failed=/^mail-http-[45]/.test(failure);
+    const query=failed?'DELETE FROM pending WHERE token=? AND email=?':'UPDATE pending SET sent=0 WHERE token=? AND email=?';
+    await sql(query,hash,mail).run()
+   }
+   catch{report('cleanup-failed')}
+   return json({ok:false,reference,error:'The mail service did not confirm the email. Check your inbox before trying again. If this continues, contact support.'},503)
+  }catch(err){
+   const reason=err?.safe?'validation':stage;
+   report(reason+'-failed');
+   const messages={
+    'security-check':'The security check is unavailable. Refresh and try again.',
+    database:'Registration storage is unavailable. Please contact support.',
+    password:'Password setup could not finish. Please contact support.',
+    'mail-service':'Could not confirm email delivery. Check your inbox before trying again.'
+   };
+   const error=err?.safe?err.message:messages[reason]||'Could not start email verification. Please contact support.';
+   return json({ok:false,reference,error},err?.safe?400:503)
   }
-  await db.batch(['pending','sessions','limits','auth_challenges','phone_challenges'].map(t=>sql('DELETE FROM '+t+' WHERE expires<=?',stamp)));
-  const ip=await digest((request.headers.get('CF-Connecting-IP')||'local')+Math.floor(stamp/3600000));
-  for(const [key,max] of [[ip,40],[await digest(mail+Math.floor(stamp/3600000)),6]]){
-   const count=await sql('INSERT INTO limits VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET count=count+1,expires=excluded.expires RETURNING count',key,stamp+3600000).first();need(count.count<=max,'Too many requests. Try again later.')
-  }
-  const existing=await sql('SELECT id FROM accounts WHERE email=?',mail).first();
-  if(existing&&d.mode==='join')return json({ok:true});
-  if(existing&&d.mode==='login'){
-   const cred=await sql('SELECT client FROM credentials WHERE client=?',existing.id).first();
-   if(cred)need(false,'Use your password and authenticator code to sign in.');
-   need(/^\d{10,15}$/.test(normalizePhone(env.WA_BUSINESS_PHONE)),'WhatsApp mobile verification is not configured yet. Please contact AssurIntellec.');
-   need(typeof d.password==='string'&&d.password.length>=15&&d.password.length<=128,'For account security upgrade, enter a new password of at least 15 characters.')
-   profile={upgradePasswordHash:await hashPassword(d.password)};
-  }
-  if(!profile&&!existing)return json({ok:true});
-  const token=uid()+uid(),code=otp(),hash=await digest(token),proof=await digest(token+code+env.DESK_MASTER);
-  const claim=await sql('INSERT INTO pending VALUES(?,?,?,?,?,0,?) ON CONFLICT(email) DO UPDATE SET token=excluded.token,proof=excluded.proof,profile=excluded.profile,expires=excluded.expires,attempts=0,sent=excluded.sent WHERE pending.sent<=?',hash,mail,proof,profile?JSON.stringify(profile):'',stamp+900000,stamp,stamp-60000).run();
-  if(!claim.meta.changes)return json({ok:true});
-  const requested=['hire','apply'].includes(d.route)?'?form='+d.route:/^[0-6]$/.test(d.division)?'?group='+d.division:'';
-  const link=url+requested+'#verify='+token;
-  const body='Open this link and enter the six-digit code within 15 minutes.\n\n'+link+'\n\nCode '+code+'\n\nIf you did not request this email, ignore it. Never share the link or code.';
-  const res=await env.DESK_MAIL.fetch('https://mail.internal/send',{method:'POST',headers:{Authorization:'Bearer '+env.EMAIL_WORKER_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({to:mail,subject:'AssurIntellec | Verify your email',body,html:'<h2>AssurIntellec</h2><p><a href="'+link+'">Verify email and continue</a></p><p>Use this six-digit code within 15 minutes.</p><h1>'+code+'</h1><p>Ignore this message if you did not request it. Never share your code or link.</p>',fromName:'AssurIntellec',replyTo:cfg.reply})});
-  need(res.ok&&(await res.json()).success,'Verification mail could not be confirmed. Please retry after a minute.');return json({ok:true})
  }
  if(op==='verify'&&!owner){
   const bad='Invalid or expired code. Request a fresh email after five unsuccessful attempts.';

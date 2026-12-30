@@ -6,10 +6,22 @@ const token=new URLSearchParams(location.hash.slice(1)).get('access');
 const verifyKey=new URLSearchParams(location.hash.slice(1)).get('verify');const resetKey=new URLSearchParams(location.hash.slice(1)).get('reset');if(token||verifyKey||resetKey)history.replaceState(null,'',location.pathname+location.search);
 const id=crypto.randomUUID();
 async function call(op,data,challenge){
- const response=await fetch('/api/desk/v1',{cache:'no-store',...(op?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,data,challenge})}:{})});
- const out=await response.json().catch(()=>null);
- if(!out||!out.ok)throw Error(out?.error||'The desk is unavailable. Please contact the consulting team.');
- return out;
+ const timed=op==='begin', controller=timed?new AbortController():null;
+ const timer=timed?setTimeout(()=>controller.abort(),35000):null;
+ try{
+  const response=await fetch('/api/desk/v1',{cache:'no-store',signal:controller?.signal,...(op?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,data,challenge})}:{})});
+  const out=await response.json().catch(()=>null);
+  if(!response.ok||!out?.ok){
+   const ref=timed&&(out?.reference||response.headers.get('cf-ray'));
+   const message=out?.error||(timed?'Could not confirm email verification (HTTP '+response.status+'). Please retry.':'The desk is unavailable. Please contact the consulting team.');
+   throw Error(message+(ref?' Reference '+ref+'.':''))
+  }
+  return out
+ }catch(err){
+  if(controller?.signal.aborted)throw Error('The email request timed out. Check your inbox and spam folder. If nothing arrives, try again after one minute.');
+  if(timed&&err instanceof TypeError)throw Error('The connection was interrupted. Check your inbox and internet connection before trying again.');
+  throw err
+ }finally{if(timed)clearTimeout(timer)}
 }
 function error(e){
  $('feedback').hidden=!e;
@@ -132,7 +144,13 @@ function dealFields(){
 }
 function accountReturn(){const a=document.createElement('a');a.href=location.pathname;a.textContent='Back to your account →';$('complete').replaceChildren($('done'),$('receipt'),a)}
 function challengeBox(target){
- function draw(){widget=turnstile.render(target,{sitekey:cfg.siteKey,action:'desk',size:'flexible',theme:'light'})}
+ function draw(){
+  try{
+   widget=turnstile.render(target,{sitekey:cfg.siteKey,action:'desk',size:'flexible',theme:'light',
+    'error-callback':()=>{error(Error('The security check could not load. Refresh the page to retry.'))}
+   })
+  }catch{error(Error('The security check could not load. Refresh the page to retry.'))}
+ }
  if(window.turnstile){draw();return}
  const s=document.createElement('script');s.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';s.onload=draw;s.onerror=()=>error(Error('Verification unavailable. Please refresh.'));document.head.append(s)
 }
@@ -164,10 +182,71 @@ function gate(){
   panel.innerHTML='<div class="overline">Email verification</div><h2>Enter your email code</h2><p>Use the six-digit code in the verification email. The link and code expire after 15 minutes.</p><form id="verify">'+boxField('code','One-time code',6,'text','pattern="[0-9]{6}" inputmode="numeric" autocomplete="one-time-code" required')+'<div class="actions"><button class="primary">Verify email</button><a href="./index.html">Start again</a></div></form>';
   $('verify').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{const out=await call('verify',{token:verifyKey,code:e.target.elements.code.value});if(out.phoneChallenge)showPhone(out.phoneChallenge);else panel.innerHTML='<h2>Email verified</h2><p>'+safe(out.notice||'Please sign in to continue.')+'</p><a href="./index.html">Continue →</a>'}catch(ex){error(ex);b.disabled=false}};return
  }
- panel.innerHTML='<nav><button type="button" id="loginTab">Sign in</button><button type="button" id="joinTab">Create account</button></nav><form id="begin"><h2 id="gateTitle"></h2>'+boxField('email','Email address',160,'email')+'<div id="extra"></div><div id="check"></div><button class="primary" id="submitGate">Sign in securely</button></form><div class="actions"><button type="button" id="legacyUpgrade">Older client account? Upgrade with email verification</button><button type="button" id="forgotPassword">Forgot password?</button></div>';
+ panel.innerHTML='<nav><button type="button" id="loginTab">Sign in</button><button type="button" id="joinTab">Create account</button></nav><form id="begin" method="post"><h2 id="gateTitle"></h2>'+boxField('email','Email address',160,'email')+'<div id="extra"></div><div id="check"></div><p id="sendState" role="status" aria-live="polite" hidden></p><button type="submit" class="primary" id="submitGate">Sign in securely</button></form><div class="actions"><button type="button" id="legacyUpgrade">Older client account? Upgrade with email verification</button><button type="button" id="forgotPassword">Forgot password?</button></div>';
  $('joinTab').hidden=!cfg.open;
  let gateMode='login', registrationAddress;
+ const form=$('begin'),submit=$('submitGate'),sendState=$('sendState');
+ const guide='After the security check, select “Send email verification” below.';
+ let sending=false;
+ function status(message,invalid=false){
+  sendState.hidden=!message;
+  sendState.textContent=message;
+  sendState.classList.toggle('problem',invalid)
+ }
+ // Native validation can block submission before the submit handler runs.
+ form.addEventListener('invalid',e=>{
+  if(form.querySelector(':invalid')!==e.target)return;
+  const field=e.target;
+  const label=field.labels?.[0]?.textContent.trim().split('\n')[0].slice(0,60)||field.name;
+  const message=field.name==='consent'?'Please review the notice and tick the consent box to continue.':label+' — '+field.validationMessage;
+  status(message,true);
+  const note=document.createElement('small');
+  note.id='fieldIssue';note.setAttribute('role','alert');note.textContent=message;
+  $('fieldIssue')?.remove();
+  const anchor=field.closest('label')||field.closest('.city-control')||field;
+  anchor.after(note)
+ },true);
+ function clearIssue(){
+  if($('fieldIssue')){$('fieldIssue').remove();status(gateMode==='join'?guide:'')}
+ }
+ form.addEventListener('input',clearIssue);
+ form.addEventListener('change',clearIssue);
+ function resetCheck(){
+  if(widget!=null){try{window.turnstile.reset(widget)}catch{error(Error('Refresh this page to restart the security check.'))}}
+ }
+ function requested(out,mail){
+  form.elements.password.value=form.elements.confirmPassword.value='';
+  const heading=$('gateTitle');
+  const section=document.createElement('section');
+  section.id='mailResult';
+  section.innerHTML='<div class="overline">Email verification</div><div id="mailHeading"></div><p>For a new account, look for <strong>AssurIntellec | Verify your email</strong> in your inbox and spam folder.</p><p class="note">Open the link in that email and enter its six-digit code within 15 minutes. Use the most recent email. Never share the link or code.</p><p>Already registered? Sign in instead. Repeat requests within one minute do not send a new code.</p><div class="actions"><button type="button" id="retryMail" class="primary" disabled>Try again</button><a href="./index.html">Sign in</a></div><p class="hint" id="mailRef"></p>';
+  $('gateTitle').textContent='Check your email';heading.tabIndex=-1;
+  section.querySelector('#mailHeading').replaceWith(heading);
+  const destination=document.createElement('p');
+  destination.textContent=mail;destination.className='destination';
+  section.querySelector('h2').after(destination);
+  for(const child of panel.children)child.hidden=true;
+  panel.append(section);
+  section.querySelector('h2').focus();
+  $('mailRef').textContent=out.reference?'Support reference '+out.reference:'';
+  const retry=$('retryMail'),ready=Date.now()+60000;
+  function tick(){
+   const left=Math.ceil((ready-Date.now())/1000);
+   retry.disabled=left>0;
+   retry.textContent=left>0?'Try again in '+left+' s':'Review details and try again';
+   if(left>0&&retry.isConnected)setTimeout(tick,1000)
+  }
+  tick();
+  retry.onclick=()=>{
+   section.remove();heading.textContent='Create your client account';form.prepend(heading);
+   for(const child of panel.children)child.hidden=false;
+   status('Review your details, re-enter your password and complete the security check.');
+   resetCheck();form.elements.email.focus()
+  }
+ }
  function tab(join){
+  if(sending)return;
+  clearIssue();status(join?guide:'');
   registrationAddress?.destroy();
   registrationAddress=null;
   gateMode=join?'join':'login';error(null);$('loginTab').setAttribute('aria-pressed',String(!join));$('joinTab').setAttribute('aria-pressed',String(join));$('legacyUpgrade').hidden=join;$('forgotPassword').hidden=join;
@@ -176,23 +255,43 @@ function gate(){
   if(join)registrationAddress=deskAddress.mount($('begin'));
   if(join){const f=$('begin').elements;f.lat.oninput=f.lng.oninput=()=>{$('geo').dataset.device=''};$('geo').onclick=()=>{if(!navigator.geolocation)return error(Error('Enter your coordinates manually.'));navigator.geolocation.getCurrentPosition(p=>{if(!$('geo'))return;f.lat.value=p.coords.latitude.toFixed(6);f.lng.value=p.coords.longitude.toFixed(6);$('geo').dataset.device='yes';$('geo').textContent='Location added';error(null)},()=>error(Error('Location unavailable. Enter current coordinates or grant location access.')),{timeout:10000,maximumAge:0})}}
  }
- $('loginTab').onclick=()=>tab(false);$('joinTab').onclick=()=>tab(true);tab(false);challengeBox('#check');
+ $('loginTab').onclick=()=>tab(false);$('joinTab').onclick=()=>tab(true);tab(false);
  $('begin').onsubmit=async e=>{
-  e.preventDefault();error(null);const f=e.target,b=f.querySelector('.primary');b.disabled=true;
+  e.preventDefault();
+  if(sending)return;
+  error(null);clearIssue();
+  const f=e.target, label=submit.textContent;
+  sending=true;
+  for(const b of [submit,$('loginTab'),$('joinTab')])b.disabled=true;
   try{
-   const turnstileToken=window.turnstile?.getResponse(widget);if(!turnstileToken)throw Error('Complete the security check first.');
+   const turnstileToken=widget!=null&&window.turnstile?.getResponse(widget);
+   if(!turnstileToken)throw Error('Complete the security check and press the button again.');
    const data=Object.fromEntries(new FormData(f));data.mode=gateMode;data.route=new URLSearchParams(location.search).get('form')||'';data.division=new URLSearchParams(location.search).get('group')||'';data.version=cfg.version;data.consent=!!data.consent;data.location=$('geo')?.dataset.device?'Device':'Manual';
    if(gateMode==='join'){
     registrationAddress.collect(data);
     if(data.password!==data.confirmPassword)throw Error('Passwords do not match.');
-    await call('begin',data,turnstileToken);registrationAddress?.destroy();panel.innerHTML='<div class="overline">Email verification</div><h2>Check your email</h2><p>If registration is eligible, we sent a verification link and six-digit code. Open the link, enter the code and then complete WhatsApp mobile verification.</p><a href="./index.html">Return to account page →</a>';
+    submit.textContent='Requesting email…';
+    status('Please wait while we contact the mail service.');
+    const out=await call('begin',data,turnstileToken);
+    requested(out,data.email);
    }else{
     const out=await call('passwordLogin',{email:data.email,password:data.password},turnstileToken);
     if(out.needsPhone){showPhone(out.phoneChallenge);return}
     if(out.needsSetup||out.needsTotp){await beginTotp(out.authToken,!!out.needsSetup);return}
    }
-  }catch(ex){error(ex);if(widget!=null)window.turnstile.reset(widget);b.disabled=false}
+  }catch(ex){
+   if(gateMode==='join'){
+    status(ex.message||'Unable to start verification. Try again.',true);
+    sendState.scrollIntoView({block:'center'})
+   }else error(ex);
+   resetCheck()
+  }finally{
+   sending=false;
+   submit.textContent=label;
+   for(const b of [submit,$('loginTab'),$('joinTab')])if(b)b.disabled=false
+  }
  };
+ challengeBox('#check');
  $('legacyUpgrade').onclick=async()=>{
   error(null);const f=$('begin').elements,challenge=window.turnstile?.getResponse(widget);if(!f.email.value||!f.password.value)return error(Error('Enter your existing email address and choose a new password first.'));if(!challenge)return error(Error('Complete the security check first.'));
   const b=$('legacyUpgrade');b.disabled=true;try{await call('begin',{mode:'login',email:f.email.value,password:f.password.value},challenge);panel.innerHTML='<h2>Check your email</h2><p>We sent an email verification link and code if the account needs upgrading. Open it and follow the instructions.</p><a href="./index.html">Return to login</a>'}catch(ex){error(ex);b.disabled=false;if(widget!=null)window.turnstile.reset(widget)}
