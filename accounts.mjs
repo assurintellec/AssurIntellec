@@ -1,6 +1,6 @@
 import {passwordProblem} from './desk/password-policy.js';
 import {expireDeskData,additions,already,conflictSQL,inProgress,mobile,position,mailKey,confirmMobile,notifyActivation} from './desk-identity.mjs';
-// Version 5. Client authentication, mobile challenge and document access stay on the same origin.
+// Version 5.2. Client authentication, mobile challenge and document access stay on the same origin.
 export const tables=[
  'CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL,data TEXT NOT NULL)',
  'CREATE TABLE IF NOT EXISTS pending(token TEXT PRIMARY KEY,email TEXT UNIQUE,proof TEXT,profile TEXT,expires INTEGER,attempts INTEGER,sent INTEGER)',
@@ -17,6 +17,69 @@ export const tables=[
  'CREATE TABLE IF NOT EXISTS recovery_codes(client TEXT NOT NULL,code_hash TEXT NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(client,code_hash))',
  ...additions
 ];
+// v5.2. A v4 database may have valid clients and settings but none of the
+// v5 auxiliary tables. Only install missing objects from the shipped DDL.
+// Never create replacement accounts, credential or application data stores.
+const definitions=tables.map(ddl=>{
+ const [,unique,type,name]=ddl.match(/^CREATE (UNIQUE )?(TABLE|INDEX) IF NOT EXISTS (\w+)/);
+ return {ddl,unique:!!unique,type:type.toLowerCase(),name}
+});
+const catalogQuery='SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name IN ('+
+ definitions.map(({name})=>"'"+name+"'").join(',')+')';
+function schemaProblem(issue){
+ return Object.assign(new Error('Desk database needs review.'),{deskIssue:issue})
+}
+function diagnostic(e){
+ if(e?.deskIssue)return e.deskIssue;
+ const detail=String(e?.message||'')+' '+String(e?.cause?.message||'');
+ if(/unique constraint failed.*desk_(email|phone)_once/i.test(detail))return 'legacy-duplicate';
+ if(/unique constraint|SQLITE_CONSTRAINT/i.test(detail))return 'constraint';
+ if(/malformed JSON/i.test(detail))return 'invalid-profile-json';
+ if(/no such table/i.test(detail))return 'missing-table';
+ if(/no such column|has no column|columns but/i.test(detail))return 'column-mismatch';
+ if(/SQLITE_FULL|quota|storage limit|size limit|disk is full/i.test(detail))return 'storage-limit';
+ if(/SQLITE_AUTH|read.only|not authorized/i.test(detail))return 'permissions';
+ if(/overloaded|timed? ?out|SQLITE_BUSY|network|temporarily unavailable/i.test(detail))return 'unavailable';
+ if(/syntax error|parser stack overflow/i.test(detail))return 'sql';
+ return 'database'
+}
+// SQLite removes IF NOT EXISTS from the stored definition. Preserve quoted
+// values while ignoring harmless layout differences outside SQL literals.
+function canonicalIndex(sql){
+ return String(sql).replace(/\bIF\s+NOT\s+EXISTS\s+/i,'').replace(/'(?:''|[^'])*'|[^']+/g,
+  part=>part.startsWith("'")?part:part.replace(/\s+/g,'').toLowerCase()).replace(/;$/,'')
+}
+async function prepareStorage(db,registration=false){
+ const {results}=await db.prepare(catalogQuery).all();
+ const found=new Map(results.map(row=>[row.name,row]));
+ for(const name of ['accounts','credentials']){
+  if(found.get(name)?.type!=='table')throw schemaProblem('missing-'+name);
+ }
+ const missingTables=[],indexes=[];
+ for(const {ddl,unique,type,name} of definitions){
+  if(unique&&!registration)continue;
+  const entry=found.get(name);
+  if(entry){
+   if(entry.type!==type)throw schemaProblem('unexpected-object');
+   if(unique&&(entry.tbl_name!=='accounts'||canonicalIndex(entry.sql)!==canonicalIndex(ddl)))
+    throw schemaProblem('unexpected-index');
+   continue
+  }
+  if(type==='table'){
+   if(!['pending','limits','sessions','phone_challenges','auth_challenges','password_resets','desktop_proofs','desk_joins','desk_live'].includes(name))
+    throw schemaProblem('missing-'+name);
+   missingTables.push(ddl);
+  }else indexes.push(ddl);
+ }
+ if(!missingTables.length&&!indexes.length)return;
+ // Fixed names only. D1 commits each batch together. IF NOT EXISTS allows
+ // two first requests to arrive concurrently. A uniqueness conflict leaves
+ // historical accounts unchanged and prevents a new signup from continuing.
+ if(missingTables.length)await db.batch(missingTables.map(s=>db.prepare(s)));
+ if(indexes.length)await db.batch(indexes.map(s=>db.prepare(s)));
+ console.info(JSON.stringify({event:'desk-storage',outcome:'prepared',tables:missingTables.length,indexes:indexes.length}));
+}
+
 const dayMs=86400000,MB=1048576;
 const encode=new TextEncoder();
 function to64(b){let s='';for(let i=0;i<b.length;i+=16384)s+=String.fromCharCode(...b.subarray(i,i+16384));return btoa(s)}
@@ -180,9 +243,10 @@ export async function accounts(o){
  if(op==='desktopVerify'&&!owner){
   need(['join','login','passwordLogin','passwordResetStart'].includes(d.purpose));
   await requireTurnstile();
-  await limit('desktop',ipAddress,40);
   const pin=d.purpose==='join'?position(d,need,stamp):{};
   if(d.purpose==='join')need(cfg.open==='Yes'&&d.consent===true&&d.version===version,'Confirm the current location notice.');
+  await prepareStorage(db);
+  await limit('desktop',ipAddress,40);
   const code=uid();
   await db.batch([sql('DELETE FROM desktop_proofs WHERE expires<=?',stamp),sql('INSERT INTO desktop_proofs VALUES(?,?,?,?)',await digest(code),d.purpose,JSON.stringify(pin),stamp+180000)]);
   return json({ok:true,code})
@@ -209,9 +273,9 @@ export async function accounts(o){
  if(op==='begin'&&!owner){
   // A reference connects the customer's screen to a private, redacted Worker log.
   const reference=uid().slice(0,12);
-  function report(outcome){console.info(JSON.stringify({event:'desk-email',reference,outcome}))}
+  function report(outcome,diagnosis){console.info(JSON.stringify({event:'desk-email',reference,outcome,...diagnosis}))}
   function accepted(outcome){report(outcome);return json({ok:true,reference})}
-  let stage='input';
+  let stage='input',step='schema';
   try{
    const mail=email(d.email);need(['join','login'].includes(d.mode));stage='security-check';await requireTurnstile();
    stage='registration-details';
@@ -231,9 +295,13 @@ export async function accounts(o){
     profile.notice=cfg.notice;profile.consentAt=now();profile.created=profile.consentAt;
    }
    stage='database';
+   await prepareStorage(db,d.mode==='join');
+   step='expire';
    await cleanup();
+   step='rate-limits';
    await limit('join-ip',ipAddress,40);
    await limit('join-mail',mail,6);
+   step='account-lookup';
    const existing=await sql('SELECT * FROM accounts WHERE '+mailKey+'=?',mail).first();
    if(profile){
     await limit('join-phone',profile.phone,6);
@@ -261,7 +329,8 @@ export async function accounts(o){
    const joining=d.mode==='join';
    const phone=profile.phone||'';
    // A parallel request can finish hashing after the first duplicate check.
-   const claim=await sql(`INSERT INTO pending SELECT ?,?,?,?,?,0,?
+   step='pending-email';
+   const claim=await sql(`INSERT INTO pending(token,email,proof,profile,expires,attempts,sent) SELECT ?,?,?,?,?,0,?
      WHERE ?=0 OR (NOT EXISTS (${conflictSQL}) AND
        NOT EXISTS (SELECT 1 FROM desk_joins WHERE email=? OR phone=?) AND
        NOT EXISTS (SELECT 1 FROM pending WHERE email<>? AND expires>? AND json_extract(nullif(profile,''),'$.phone')=?))
@@ -302,10 +371,13 @@ export async function accounts(o){
    return json({ok:false,reference,error:'The mail service did not confirm the email. Check your inbox before trying again. If this continues, contact support.'},503)
   }catch(err){
    const reason=err?.safe?'validation':stage;
-   report(reason==='password'&&!env.DESK_PASSWORD?'password-binding-missing':reason+'-failed');
+   const issue=reason==='database'?diagnostic(err):null;
+   report(reason==='password'&&!env.DESK_PASSWORD?'password-binding-missing':reason+'-failed',issue?{step,issue}:undefined);
    const messages={
     'security-check':'The security check is unavailable. Refresh and try again.',
-    database:'Registration storage is unavailable. Please contact support.',
+    database:issue==='legacy-duplicate'||issue==='unexpected-index'
+      ?'New registrations are paused while existing account records are reviewed. Please contact support.'
+      :'Registration could not be saved. Please contact support with this reference.',
     password:'Password setup could not finish. Please contact support.',
     'mail-service':'Could not confirm email delivery. Check your inbox before trying again.'
    };
@@ -318,6 +390,8 @@ export async function accounts(o){
   need(/^[a-f0-9]{64}$/.test(d.token)&&/^\d{6}$/.test(d.code),bad);
   const hash=await digest(d.token),proof=await digest(d.token+d.code+env.DESK_MASTER);
   const row=await sql('UPDATE pending SET attempts=attempts+1 WHERE token=? AND expires>? AND attempts<5 RETURNING *',hash,stamp).first();need(row&&row.proof===proof,bad);
+  // Check storage before consuming an otherwise usable email verification.
+  await prepareStorage(db,!!row.profile&&!JSON.parse(row.profile).upgradePasswordHash);
   const consumed=await sql('DELETE FROM pending WHERE token=? AND proof=? AND expires>? RETURNING email',hash,proof,stamp).first();need(consumed,bad);
   let phoneChallenge=null;
   if(row.profile){
@@ -368,6 +442,7 @@ export async function accounts(o){
   const valid=await checkPassword(env,String(d.password||''),cred?.password_hash||'pbkdf2-sha256$600000$00000000000000000000000000000000$'+('0'.repeat(64)));
   if(account&&cred&&!valid)await security(account.id,'password_failed').run();
   need(account&&cred&&valid,'Email or password is incorrect.');
+  await prepareStorage(db);
   if(profile.phoneVerified!==true){const phoneChallenge=await startPhone(profile);return json({ok:true,needsPhone:true,phoneChallenge})}
   const kind=cred.totp_enabled===1?'totp':'setup',authToken=await newAuthChallenge(profile,kind,cred.password_hash);
   return json({ok:true,authToken,needsTotp:kind==='totp',needsSetup:kind==='setup',profile:{id:profile.id,name:profile.name,email:profile.email}})
@@ -416,6 +491,7 @@ export async function accounts(o){
   const hash=await hashPassword(env,d.password);
   const tokenHash=await digest(d.token);
   const guard=' AND EXISTS (SELECT 1 FROM password_resets WHERE token=? AND expires>?)';
+  await prepareStorage(db);
   const resetTime=Date.now();
   const applied=await db.batch([
    sql('UPDATE credentials SET password_hash=?,updated=? WHERE client=?'+guard,hash,stamp,row.client,tokenHash,resetTime),

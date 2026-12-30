@@ -1,6 +1,28 @@
-# AssurIntellec client accounts · version 5
+# AssurIntellec client accounts · version 5.2
 
-This package updates the uploaded Cloudflare website. The separate Consulting Desk package contains the desktop app. Deploy the server changes first. The JAR connects only to https://www.assurintellec.in/api/desk/v1 and expects the updated server. No production account or database was accessed while preparing this release.
+This package updates the uploaded Cloudflare website. The separate Consulting Desk package contains the desktop app. Deploy the server changes first. The Windows v5.1 standalone app connects to https://www.assurintellec.in/api/desk/v1 and remains compatible. No production account or database was accessed while preparing this release.
+
+## Fix for “Registration storage is unavailable” on a v5 site
+
+This release changes one runtime file, `accounts.mjs`. The v5 Worker previously tried to clear expired entries in the new tables before checking that the database upgrade had run. A missing table stopped registration before email delivery. Other database errors could display the same message.
+
+1. Confirm the Worker uses the existing production D1 database. The supplied configuration calls it `assurintellec-consulting` and binds it as `DESK_DB`. Keep a backup. Use `scripts/desk-storage-check.sql` in the D1 console for a read-only list of expected objects. The query reports names and status only. For a large site, check for conflicts privately and schedule the indexes in advance using section 2.
+2. If the site already uses the supplied v5 code, replace the root `accounts.mjs` next to `desk-worker.mjs`. Keep your current Worker configuration, secrets, assets and integrations. If you have customised the file, merge those changes before deploying. For older website code use the full upgrade instructions below.
+3. Deploy through your existing Cloudflare workflow. Refresh the page and try a controlled signup with an unused email address and mobile number. Complete location, consent and the security check. The first valid signup checks the schema and adds missing auxiliary tables and indexes. This does not require resaving settings, reinstalling the EXE or changing a password.
+4. Confirm the page reaches **Check your email**. Verify delivery, complete the code and WhatsApp steps, then confirm that an existing email or phone stops registration. Recheck `scripts/desk-storage-check.sql`. A scheduled cleanup may report missing tables until the first valid request or manual migration.
+
+If a new registration still fails, look up the new reference in the Worker logs. The redacted `desk-email` entry provides `step` and `issue` on storage failures. No raw SQL error text or registration values are added. Earlier v5 references only report the broad failure category.
+
+| Issue | What to check |
+| --- | --- |
+| `legacy-duplicate` | Run the read-only `scripts/desk-v5-check.sql` privately. Confirm ownership before resolving any conflicts. No client accounts are automatically merged or removed. |
+| `missing-accounts`, `missing-credentials`, `missing-papers`, `missing-recovery_codes` | Confirm the D1 binding and compare with the existing backup. The patch will not replace missing account, credential, paper or recovery stores. |
+| `unexpected-index`, `unexpected-object`, `column-mismatch` | Compare the actual schema with `scripts/desk-v5.sql` before making changes. An object with a conflicting definition needs review. |
+| `invalid-profile-json`, `constraint` | Review the legacy data privately. Preserve account links and documents. |
+| `storage-limit`, `permissions`, `unavailable` | Check capacity, access and service status for the bound D1 database. |
+| `database`, `sql` | Check the private Worker and D1 diagnostics for that operation. |
+
+The code adds missing schema objects through fixed create-if-absent statements. It never removes or merges accounts, changes the master key or recreates missing credential stores. Existing expiry rules for temporary verification records still apply. If an index conflicts with historic records, registration stops before a verification email goes out. Once the records are reconciled, a fresh signup checks the indexes again.
 
 ## 1. Prepare the existing site
 
@@ -28,7 +50,7 @@ When the report is clear, create the new tables and indexes.
 npx wrangler d1 execute assurintellec-consulting --remote --file scripts/desk-v5.sql
 ```
 
-This script uses `CREATE ... IF NOT EXISTS`. It enforces unique normalised email addresses and phone numbers for non-empty phones. A conflicting legacy row blocks installation of its unique index. Confirm that both `desk_email_once` and `desk_phone_once` exist before reopening registration. New verification requests rely on the migration. Pending verification links from older code require a new signup or upgrade request. Existing password hashes and authenticator secrets stay in their original formats.
+This script uses `CREATE ... IF NOT EXISTS`. It enforces unique normalised email addresses and phone numbers for non-empty phones. A conflicting legacy row blocks installation of its unique index. Confirm that both `desk_email_once` and `desk_phone_once` exist before reopening registration. The Worker checks for missing auxiliary tables and indexes during signup. Pre-applying the migration avoids index creation during a user request. Pending verification links from older code require a new signup or upgrade request. Existing password hashes and authenticator secrets stay in their original formats.
 
 ## 3. Review the Worker configuration
 
@@ -79,7 +101,7 @@ Confirm the host, Worker, database bindings, static-asset exclusions and 15-minu
 
 ## Local checks and rollback
 
-With Node 24, run `node --test tests/desk*.test.mjs`. These tests use local SQLite, fake provider credentials, simulated mail, Turnstile and map responses, and locally signed Meta and Engage events. For the browser test use `python tests/desk-address.spec.py` with Playwright Chromium installed. The original email-footer inline PNG test fails independently in both the original and updated package. This release leaves that unrelated mail integration unchanged.
+With Node 24, run `node --test tests/desk*.test.mjs`. These tests use local SQLite, fake provider credentials, simulated mail, Turnstile and map responses, and locally signed Meta and Engage events. The storage regression tests cover a simulated v4 upgrade and partial v5 migrations. For the browser test use `python tests/desk-address.spec.py` with Playwright Chromium installed. The original email-footer inline PNG test fails independently in both the original and updated package. This release leaves that unrelated mail integration unchanged.
 
 If rollback is needed, pause registration, restore the previous Worker and website files together and keep the backup. Keep account data and unique indexes intact. If the old build conflicts with the new uniqueness rules, leave registrations paused until reviewed. Do not restore an old database over recent client activity without first reconciling new accounts and documents.
 
