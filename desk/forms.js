@@ -1,3 +1,4 @@
+import {credentials,locationMarkup,mapControl,sharing} from './security.js';
 'use strict';
 const $=id=>document.getElementById(id);
 const reg=$('registration'),talk=$('conversation'),fields=reg.elements;
@@ -14,7 +15,7 @@ async function call(op,data,challenge){
   if(!response.ok||!out?.ok){
    const ref=timed&&(out?.reference||response.headers.get('cf-ray'));
    const message=out?.error||(timed?'Could not confirm email verification (HTTP '+response.status+'). Please retry.':'The desk is unavailable. Please contact the consulting team.');
-   throw Error(message+(ref?' Reference '+ref+'.':''))
+   throw Object.assign(Error(message+(ref&&!out?.code?' Reference '+ref+'.':'')),{code:out?.code})
   }
   return out
  }catch(err){
@@ -33,6 +34,7 @@ function finish(title,note){
  $('complete').hidden=false;$('done').textContent=title;$('receipt').textContent=note;scrollTo(0,0);
 }
 function intro(title,accent,lede,steps){
+ document.querySelector('aside').classList.remove('features');
  const el=document.createElement('em');el.textContent=accent;
  $('headline').replaceChildren(title,document.createElement('br'),el);
  $('lede').textContent=lede;
@@ -157,20 +159,28 @@ function challengeBox(target){
 const panel=$('account');
 function gate(){
  $('notice').hidden=true;panel.hidden=false;
- intro('Your client','account.','Secure access to your AssurIntellec consulting requests, applications and documents.',['Verify your email and WhatsApp number','Create a strong password','Enable two-step authentication']);
+ function signInIntro(){
+  intro('Your consulting','desk.','Keep your requests, applications and documents together under one AssurIntellec client ID.',[
+    'Track consulting requests and references','Download forms and return documents','Apply for roles or register a vacancy'
+  ]);
+  document.querySelector('aside').classList.add('features');
+ }
+ signInIntro();
  let pollTimer=null;
  const stopPoll=()=>{if(pollTimer){clearInterval(pollTimer);pollTimer=null}};
  function showPhone(challenge){
   stopPoll();if(!challenge?.configured||!challenge.pollToken){panel.innerHTML='<h2>Mobile verification unavailable</h2><p>WhatsApp mobile verification is not configured. Please contact AssurIntellec before continuing.</p><a href="./index.html">Return to account page</a>';return}
-  panel.innerHTML='<div class="overline">Mobile verification</div><h2>Send this code on WhatsApp</h2><p>Open WhatsApp using the button below and send the pre-filled message from the same mobile number you entered during registration.</p><p class="hint">Verification code (expires in 5 minutes)</p><h2 id="phoneCode"></h2><div class="actions"><a class="button primary" id="waSend" target="_blank" rel="noopener noreferrer">Open WhatsApp and send message →</a></div><p id="phoneState" role="status" aria-live="polite">Waiting for your WhatsApp message…</p><p class="hint">Keep this page open. Your number is verified when the signed WhatsApp webhook confirms the sender number and code.</p>';
+  panel.innerHTML='<div class="overline">Mobile verification</div><h2>Send this code on WhatsApp</h2><p>Open WhatsApp using the button below and send the pre-filled message from the same mobile number you entered during registration.</p><p class="hint">Verification code (expires in 5 minutes)</p><h2 id="phoneCode"></h2><div class="actions"><a class="button primary" id="waSend" target="_blank" rel="noopener noreferrer">Open WhatsApp and send message →</a></div><p id="phoneState" role="status" aria-live="polite">Waiting for your WhatsApp message…</p><p class="hint">Keep this page open while we check your message.</p>';
   $('phoneCode').textContent=challenge.code;$('waSend').href=challenge.whatsappUrl;
-  const poll=async()=>{try{const r=await call('phoneStatus',{pollToken:challenge.pollToken});if(r.verified){stopPoll();$('phoneState').textContent='Mobile number verified successfully. You can now sign in and finish authenticator setup.';const a=document.createElement('a');a.href=location.pathname+location.search;a.textContent='Continue to secure login →';$('phoneState').after(a)}else if(r.expired){stopPoll();$('phoneState').textContent='This verification has expired. Please return and start again.'}}catch{}};
+  const limit=Date.parse(challenge.expiresAt)||Date.now()+300000;
+  let polling=false;
+  const poll=async()=>{if(polling)return;polling=true;if(Date.now()>=limit+5000){stopPoll();$('phoneState').innerHTML='Verification expired. <a href="./index.html">Return to your account</a>';return}try{const r=await call('phoneStatus',{pollToken:challenge.pollToken});if(r.verified){stopPoll();$('phoneState').textContent='Mobile number verified successfully. You can now sign in and finish authenticator setup.';const a=document.createElement('a');a.href=location.pathname+location.search;a.textContent='Continue to secure login →';$('phoneState').after(a)}else if(r.expired){stopPoll();$('phoneState').innerHTML='This verification expired. <a href="./index.html">Return to your account</a>'}}catch{$('phoneState').textContent='Reconnecting to check your message…'}finally{polling=false}};
   poll();pollTimer=setInterval(poll,3000);
  }
  async function beginTotp(authToken,setup){
-  let qr, instructions;
+  let qr, instructions, setupKey;
   if(setup){
-   const started=await call('totpStart',{authToken});
+   const started=await call('totpStart',{authToken});setupKey=started.secret;
    try{
     const {authenticatorQR}=await import('./vendor/authenticator-qr-4.5.js');
     qr=authenticatorQR(started.otpauth);
@@ -183,31 +193,40 @@ function gate(){
      <p>Open <strong>Google Authenticator</strong> on your phone.</p>
      <p>Tap <strong>+</strong>, choose <strong>Scan a QR code</strong> and scan the square on this screen.</p>
      <p>Enter the six-digit code shown for <strong>AssurIntellec</strong> below.</p>
-     <p class="hint">Keep this QR code private. On a phone? Sign in on a computer to display the QR code there.</p>
+     <p class="hint">Keep this QR code private. On the same phone, use the setup key below.</p>
     </div>
    </div>`;
   }else{
    instructions='<p>Open Google Authenticator and enter the current six-digit code for AssurIntellec.</p>';
   }
   panel.innerHTML='<div class="overline">Two-step verification</div><h2>'+(setup?'Set up Google Authenticator':'Enter your authenticator code')+'</h2>'+instructions+'<form id="totpForm">'+boxField('code','Six-digit code',6,'text','pattern="[0-9]{6}" inputmode="numeric" autocomplete="one-time-code" required')+'<button class="primary">'+(setup?'Enable two-step verification':'Verify and sign in')+'</button></form><p class="hint">The code changes every 30 seconds. Check your device clock if a valid code is rejected.</p>';
-  if(setup)$('authQR').append(qr);
+  if(setup){
+   $('authQR').append(qr);
+   const manual=document.createElement('details');
+   manual.innerHTML='<summary>Use a setup key on this device</summary><p class="hint">Choose Enter a setup key in Google Authenticator, name the account AssurIntellec and select Time based. Never share this key.</p><code></code>';
+   manual.addEventListener('toggle',()=>{manual.querySelector('code').textContent=manual.open?setupKey:''});
+   window.addEventListener('blur',()=>{manual.open=false},{once:true});
+   $('totpForm').before(manual);
+  }
+  panel.insertAdjacentHTML('beforeend','<p><a href="./index.html">Back to sign in</a></p>');
   panel.scrollIntoView({block:'start',behavior:'instant'});
   $('totpForm').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{const out=await call(setup?'totpEnable':'totpVerify',{authToken,code:e.target.elements.code.value});if(setup&&out.recoveryCodes){panel.innerHTML='<div class="overline">Save your recovery codes</div><h2>Keep these codes private</h2><p>Each code can be used once if you lose access to Google Authenticator. They are shown only now. Save them in a password manager or offline secure location.</p><textarea id="recoveryCodes" rows="8" readonly></textarea><label class="tick"><input type="checkbox" id="savedRecovery">I have saved these recovery codes in a safe place.</label><button class="primary" id="finishRecovery" disabled>Continue to my account</button>';$('recoveryCodes').value=out.recoveryCodes.join('\n');$('recoveryCodes').onclick=e=>e.target.select();$('savedRecovery').onchange=e=>{$('finishRecovery').disabled=!e.target.checked};$('finishRecovery').onclick=()=>location.replace(location.pathname+location.search)}else location.replace(location.pathname+location.search)}catch(ex){error(ex);b.disabled=false}};
   if(!setup){const recovery=document.createElement('button');recovery.type='button';recovery.textContent='Use a recovery code instead';recovery.onclick=()=>{panel.innerHTML='<div class="overline">Account recovery</div><h2>Use a recovery code</h2><p>Enter one unused code that you saved when setting up your authenticator.</p><form id="recoveryForm">'+boxField('code','Recovery code',19,'text','autocomplete="one-time-code" required')+'<button class="primary">Verify recovery code</button></form>';$('recoveryForm').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{await call('recoveryVerify',{authToken,code:e.target.elements.code.value});location.replace(location.pathname+location.search)}catch(ex){error(ex);b.disabled=false}}};panel.append(recovery)}
  }
  if(resetKey){
   panel.innerHTML='<div class="overline">Account recovery</div><h2>Set a new password</h2><form id="resetForm">'+boxField('password','New password (15+ characters)',128,'password','minlength="15" autocomplete="new-password" required')+boxField('confirmPassword','Confirm new password',128,'password','minlength="15" autocomplete="new-password" required')+'<button class="primary">Reset password</button></form>';
-  $('resetForm').onsubmit=async e=>{e.preventDefault();const f=e.target,b=f.querySelector('button');if(f.elements.password.value!==f.elements.confirmPassword.value)return error(Error('Passwords do not match.'));b.disabled=true;try{await call('passwordResetFinish',{token:resetKey,password:f.elements.password.value});panel.innerHTML='<h2>Password updated</h2><p>Sign in using your new password and Google Authenticator.</p><a href="./index.html">Go to login →</a>'}catch(ex){error(ex);b.disabled=false}};return
+  credentials($('resetForm'),true);
+  $('resetForm').onsubmit=async e=>{e.preventDefault();const f=e.target,b=f.querySelector('button.primary');if(f.elements.password.value!==f.elements.confirmPassword.value)return error(Error('Passwords do not match.'));b.disabled=true;try{await call('passwordResetFinish',{token:resetKey,password:f.elements.password.value});panel.innerHTML='<h2>Password updated</h2><p>Sign in using your new password and Google Authenticator.</p><a href="./index.html">Go to login →</a>'}catch(ex){error(ex);b.disabled=false}};return
  }
  if(verifyKey){
   panel.innerHTML='<div class="overline">Email verification</div><h2>Enter your email code</h2><p>Use the six-digit code in the verification email. The link and code expire after 15 minutes.</p><form id="verify">'+boxField('code','One-time code',6,'text','pattern="[0-9]{6}" inputmode="numeric" autocomplete="one-time-code" required')+'<div class="actions"><button class="primary">Verify email</button><a href="./index.html">Start again</a></div></form>';
   $('verify').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{const out=await call('verify',{token:verifyKey,code:e.target.elements.code.value});if(out.phoneChallenge)showPhone(out.phoneChallenge);else panel.innerHTML='<h2>Email verified</h2><p>'+safe(out.notice||'Please sign in to continue.')+'</p><a href="./index.html">Continue →</a>'}catch(ex){error(ex);b.disabled=false}};return
  }
- panel.innerHTML='<nav><button type="button" id="loginTab">Sign in</button><button type="button" id="joinTab">Create account</button></nav><form id="begin" method="post"><h2 id="gateTitle"></h2>'+boxField('email','Email address',160,'email')+'<div id="extra"></div><div id="check"></div><p id="sendState" role="status" aria-live="polite" hidden></p><button type="submit" class="primary" id="submitGate">Sign in securely</button></form><div class="actions"><button type="button" id="legacyUpgrade">Older client account? Upgrade with email verification</button><button type="button" id="forgotPassword">Forgot password?</button></div>';
+ panel.innerHTML='<nav class="gate-tabs" aria-label="Account access"><button type="button" id="loginTab">Sign in</button><button type="button" id="joinTab">Create account</button></nav><form id="begin" method="post"><h2 id="gateTitle"></h2>'+boxField('email','Email address',160,'email','required autocomplete="username" placeholder="you@company.com"')+'<div id="extra"></div><div id="check"></div><p id="sendState" role="status" aria-live="polite" hidden></p><button type="submit" class="primary" id="submitGate">Sign in securely</button></form><div class="gate-tools"><button type="button" id="forgotPassword">Forgot password?</button><button type="button" id="legacyUpgrade">Upgrade an older account</button></div>';
  $('joinTab').hidden=!cfg.open;
- let gateMode='login', registrationAddress;
+ let gateMode='login', registrationAddress,readPin,checkPassword;
  const form=$('begin'),submit=$('submitGate'),sendState=$('sendState');
- const guide='After the security check, select “Send email verification” below.';
+ const guide='We’ll email a link and a six-digit code. Both expire in 15 minutes.';
  let sending=false;
  function status(message,invalid=false){
   sendState.hidden=!message;
@@ -240,7 +259,7 @@ function gate(){
   const heading=$('gateTitle');
   const section=document.createElement('section');
   section.id='mailResult';
-  section.innerHTML='<div class="overline">Email verification</div><div id="mailHeading"></div><p>For a new account, look for <strong>AssurIntellec | Verify your email</strong> in your inbox and spam folder.</p><p class="note">Open the link in that email and enter its six-digit code within 15 minutes. Use the most recent email. Never share the link or code.</p><p>Already registered? Sign in instead. Repeat requests within one minute do not send a new code.</p><div class="actions"><button type="button" id="retryMail" class="primary" disabled>Try again</button><a href="./index.html">Sign in</a></div><p class="hint" id="mailRef"></p>';
+  section.innerHTML='<div class="overline">Email verification</div><div id="mailHeading"></div><p>Look for <strong>AssurIntellec | Verify your email</strong> in your inbox and spam folder.</p><p class="note">Open the link in that email and enter its six-digit code within 15 minutes. Use the most recent email. Never share the link or code.</p><p>If you request another code, use the latest email.</p><div class="actions"><button type="button" id="retryMail" class="primary" disabled>Try again</button><a href="./index.html">Sign in</a></div><p class="hint" id="mailRef"></p>';
   $('gateTitle').textContent='Check your email';heading.tabIndex=-1;
   section.querySelector('#mailHeading').replaceWith(heading);
   const destination=document.createElement('p');
@@ -267,14 +286,28 @@ function gate(){
  }
  function tab(join){
   if(sending)return;
-  clearIssue();status(join?guide:'');
+  clearIssue();status(join?guide:'');$('duplicateLinks')?.remove();
   registrationAddress?.destroy();
   registrationAddress=null;
   gateMode=join?'join':'login';error(null);$('loginTab').setAttribute('aria-pressed',String(!join));$('joinTab').setAttribute('aria-pressed',String(join));$('legacyUpgrade').hidden=join;$('forgotPassword').hidden=join;
-  $('gateTitle').textContent=join?'Create your client account':'Welcome back';$('submitGate').textContent=join?'Send email verification →':'Continue to two-step login →';
-  $('extra').innerHTML=join?deskAddress.markup+'<h3>Account security</h3><div class="fields">'+boxField('password','Create password (15+ characters)',128,'password','minlength="15" autocomplete="new-password" required')+boxField('confirmPassword','Confirm password',128,'password','minlength="15" autocomplete="new-password" required')+'</div><h3>Current location</h3><p class="hint">Share your current coordinates with AssurIntellec. Use your device once or enter the coordinates yourself.</p><button type="button" id="geo">Use my location</button><div class="fields">'+boxField('lat','Latitude',18)+boxField('lng','Longitude',18)+'</div><div class="note">'+safe(cfg.notice)+'</div><label class="tick"><input type="checkbox" name="consent" required>I agree to share these details and current location with AssurIntellec for client service.</label>':'<div class="fields">'+boxField('password','Password',128,'password','autocomplete="current-password" required')+'</div><p class="hint">Sign in with your password and Google Authenticator code. New customers must create an account first.</p>';
-  if(join)registrationAddress=deskAddress.mount($('begin'));
-  if(join){const f=$('begin').elements;f.lat.oninput=f.lng.oninput=()=>{$('geo').dataset.device=''};$('geo').onclick=()=>{if(!navigator.geolocation)return error(Error('Enter your coordinates manually.'));navigator.geolocation.getCurrentPosition(p=>{if(!$('geo'))return;f.lat.value=p.coords.latitude.toFixed(6);f.lng.value=p.coords.longitude.toFixed(6);$('geo').dataset.device='yes';$('geo').textContent='Location added';error(null)},()=>error(Error('Location unavailable. Enter current coordinates or grant location access.')),{timeout:10000,maximumAge:0})}}
+  $('gateTitle').textContent=join?'Create your client account':'Welcome back';
+  $('submitGate').textContent=join?'Send email verification →':'Continue to verification →';
+  form.dataset.mode=gateMode;
+  if(join)intro('Get your','client ID.','Use one email and one WhatsApp number for your account. Each can be registered only once.',[
+   'Add your details and confirm your location','Verify your email and WhatsApp number','Set up Google Authenticator at first sign-in'
+  ]);
+  else signInIntro();
+  $('extra').innerHTML=join?deskAddress.markup+'<h3>Account security</h3><div class="fields">'+
+   boxField('password','Create password',128,'password','minlength="15" required')+
+   boxField('confirmPassword','Confirm password',128,'password','minlength="15" required')+
+   '</div>'+locationMarkup+'<div class="note">'+safe(cfg.notice)+'</div><label class="tick"><input type="checkbox" name="consent" required>I agree to share my details and this location with AssurIntellec for client service.</label>':
+   '<div class="fields">'+boxField('password','Password',128,'password','required placeholder="Enter your password"')+'</div>';
+  if(join){
+    registrationAddress=deskAddress.mount(form);
+    readPin=mapControl(form,cfg.mapEmbedKey);
+  }
+  checkPassword=credentials(form,join,()=>registrationAddress?.profile()||{});
+
  }
  $('loginTab').onclick=()=>tab(false);$('joinTab').onclick=()=>tab(true);
  // Consume the homepage shortcut once. Later verification links should return to login.
@@ -291,13 +324,16 @@ function gate(){
   error(null);clearIssue();
   const f=e.target, label=submit.textContent;
   sending=true;
-  for(const b of [submit,$('loginTab'),$('joinTab')])b.disabled=true;
+  for(const b of [submit,$('loginTab'),$('joinTab'),$('forgotPassword'),$('legacyUpgrade')])b.disabled=true;
   try{
+   $('duplicateLinks')?.remove();
    const turnstileToken=widget!=null&&window.turnstile?.getResponse(widget);
    if(!turnstileToken)throw Error('Complete the security check and press the button again.');
-   const data=Object.fromEntries(new FormData(f));data.mode=gateMode;data.route=new URLSearchParams(location.search).get('form')||'';data.division=new URLSearchParams(location.search).get('group')||'';data.version=cfg.version;data.consent=!!data.consent;data.location=$('geo')?.dataset.device?'Device':'Manual';
+   const data=Object.fromEntries(new FormData(f));data.mode=gateMode;data.route=new URLSearchParams(location.search).get('form')||'';data.division=new URLSearchParams(location.search).get('group')||'';data.version=cfg.version;data.consent=!!data.consent;
    if(gateMode==='join'){
     registrationAddress.collect(data);
+    const problem=checkPassword();if(problem)throw Error(problem);
+    Object.assign(data,readPin());
     if(data.password!==data.confirmPassword)throw Error('Passwords do not match.');
     submit.textContent='Requesting email…';
     status('Please wait while we contact the mail service.');
@@ -305,19 +341,26 @@ function gate(){
     requested(out,data.email);
    }else{
     const out=await call('passwordLogin',{email:data.email,password:data.password},turnstileToken);
+    form.elements.password.value='';
     if(out.needsPhone){showPhone(out.phoneChallenge);return}
     if(out.needsSetup||out.needsTotp){await beginTotp(out.authToken,!!out.needsSetup);return}
    }
   }catch(ex){
    if(gateMode==='join'){
     status(ex.message||'Unable to start verification. Try again.',true);
+    if(ex.code==='ALREADY_REGISTERED'){
+      const links=document.createElement('div');links.id='duplicateLinks';
+      links.innerHTML='<button type="button">Go to sign in →</button>';
+      links.firstChild.onclick=()=>{tab(false);resetCheck();form.elements.email.focus()};
+      sendState.after(links);
+    }
     sendState.scrollIntoView({block:'center'})
    }else error(ex);
    resetCheck()
   }finally{
    sending=false;
    submit.textContent=label;
-   for(const b of [submit,$('loginTab'),$('joinTab')])if(b)b.disabled=false
+   for(const b of [submit,$('loginTab'),$('joinTab'),$('forgotPassword'),$('legacyUpgrade')])if(b)b.disabled=false
   }
  };
  challengeBox('#check');
@@ -356,10 +399,33 @@ async function start(){
  if(token)return message();
  cfg=await call();$('contact').textContent=cfg.contact;$('contact').href='mailto:'+cfg.contact;
  if(verifyKey||resetKey)return gate();
- let data;try{data=await call('me',{})}catch{return gate()}
+ let data;try{data=await call('me',{})}catch(e){
+  if(e.message==='Please sign in to your client account.')return gate();
+  throw e
+ }
  account=data.profile;panel.hidden=false;$('notice').hidden=true;
  panel.innerHTML='<div class="overline">Verified client</div><h2>'+safe(account.name)+'</h2><div class="note">'+safe(account.id+' · '+account.email)+'</div><div class="actions"><button id="services">New request</button><button id="docs">My documents</button><button id="out">Sign out</button></div>';
- $('out').onclick=async()=>{try{await call('logout',{});location.replace(location.pathname)}catch(ex){error(ex)}};
+ panel.insertAdjacentHTML('beforeend','<details class="session-tools"><summary>Security and location</summary><p class="hint">The registration pin is saved with your account. Live sharing is optional and stops after 10 minutes or when you leave this tab.</p><button id="share">Share live location</button><p class="hint" role="status" id="sharingState">Live sharing is off.</p><button id="outAll">Sign out on all devices</button></details>');
+ const stop=sharing(panel,call);
+ const updates=typeof BroadcastChannel==='function'?new BroadcastChannel('desk-session'):null;
+ const leave=()=>location.replace(location.pathname);
+ document.addEventListener('visibilitychange',async()=>{
+   if(document.hidden)return;
+   try{
+     const fresh=await call('sessionStatus',{});
+     if(fresh.client!==account.id){document.body.hidden=true;leave()}
+   }catch(e){
+     if(e.message==='Please sign in to your client account.'){document.body.hidden=true;leave()}
+   }
+ });
+ if(updates)updates.onmessage=()=>{document.body.hidden=true;leave()};
+ if(data.sessionExpires)setTimeout(()=>{document.body.hidden=true;leave()},Math.max(0,data.sessionExpires-Date.now()+500));
+ for(const key of ['out','outAll'])$(key).onclick=async()=>{
+  if(key==='outAll'&&!confirm('End your sessions on all devices?'))return;
+  $(key).disabled=true;
+  try{stop();await call(key==='out'?'logout':'logoutAll',{});updates?.postMessage('signed-out');document.body.hidden=true;leave()}
+  catch(ex){$(key).disabled=false;error(Error('Sign-out was not confirmed. Check your connection and try again.'))}
+ };
  $('docs').onclick=()=>{$('forms').hidden=true;$('library').hidden=false;intro('Your private','documents.','Sign out before leaving a shared device.',['Download a form','Complete the required fields','Upload your response'])};
  $('services').onclick=()=>{$('forms').hidden=false;$('library').hidden=true;switchTo(mode||'consult')};
  library(data);$('docs').click();

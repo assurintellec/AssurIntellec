@@ -1,3 +1,5 @@
+> Archived version 4 instructions. Use [START-HERE.md](START-HERE.md) for this release.
+
 # AssurIntellec Client Portal – Authentication v4 Setup Guide
 
 **Scope:** client registration and sign-in for the existing `/desk/` portal. This is an incremental patch based on the uploaded AssurIntellec website ZIP. It does not replace the public website, enquiry form, Decap CMS, visitor counter, newsletter, SEO or existing deployment structure.

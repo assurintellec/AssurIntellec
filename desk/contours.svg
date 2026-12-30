@@ -1,0 +1,7 @@
+<svg preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 320" fill="none" stroke-width=".8">
+<defs><path id="r" d="M-70 280C80 75 146 350 306 158S474 102 550 98" />
+<g id="five"><use href="#r"/><use href="#r" y="5"/><use href="#r" y="10"/><use href="#r" y="15"/><use href="#r" y="20"/></g>
+<g id="band"><use href="#five"/><use href="#five" y="25"/><use href="#five" y="50"/><use href="#five" y="75"/></g></defs>
+<g stroke="#8bbecb" opacity=".28"><use href="#band"/><use href="#band" y="100"/></g>
+<g stroke="#e4c183" opacity=".7"><use href="#r" transform="rotate(-7 320 130)"/><use href="#r" transform="rotate(-7 320 130)" y="9"/></g>
+</svg>

@@ -1,3 +1,4 @@
+import {directory} from './desk-directory.mjs';
 import {accounts,tables} from './accounts.mjs';
 import catalog from './desk-catalog.mjs';
 const home='https://www.assurintellec.in',url=home+'/desk/index.html';
@@ -17,20 +18,25 @@ const ddl=[...tables,
 ];
 async function handle(request,env){
  const db=env.DESK_DB,admin=request.headers.get('authorization'), owner=!!admin&&!!env.DESK_MASTER&&env.DESK_MASTER.length===64&&admin==='Bearer '+env.DESK_MASTER;
+ const reader=!!admin&&/^[a-f0-9]{64}$/i.test(env.DESK_DIRECTORY_KEY||'')&&env.DESK_DIRECTORY_KEY!==env.DESK_MASTER&&admin==='Bearer '+env.DESK_DIRECTORY_KEY;
  if(!db||!env.DESK_MASTER||!env.DESK_SITE_KEY||!env.DESK_TURNSTILE_SECRET||!env.DESK_MAIL||!env.EMAIL_WORKER_TOKEN)return json({ok:false,error:'Website connector is not configured. Check the D1, mail Worker and four variables.'},503);
- if(new URL(request.url).origin!==home||admin&&!owner)return json({ok:false,error:'Check the site address and master connection key.'},403);
+ if(new URL(request.url).origin!==home||admin&&!owner&&!reader)return json({ok:false,error:'Check the site address and master connection key.'},403);
  const sql=(s,...args)=>args.length?db.prepare(s).bind(...args):db.prepare(s);
  const event=(kind,obj)=>sql('INSERT INTO events(kind,item) VALUES (?,?)',kind,toJSON(obj));
  async function record(id){const row=await sql('SELECT data FROM requests WHERE id=?',id).first();need(row,'Register this contact first.');return parse(row.data)}
  async function pair(id){const row=await sql('SELECT * FROM agreements WHERE id=?',id).first();return row?{...parse(row.data),state:row.state}:null}
  const get=request.method==='GET';
- need(get||(request.method==='POST'&&(owner||request.headers.get('origin')===home)&&/^application\/json\b/i.test(request.headers.get('content-type')||'')),'Use the official website.');
+ need(get||(request.method==='POST'&&(owner||reader||request.headers.get('origin')===home)&&/^application\/json\b/i.test(request.headers.get('content-type')||'')),'Use the official website.');
  need(Number(request.headers.get('content-length')||0)<=14100000);
  let p={};if(!get){
   const raw=await request.text();need(raw.length<14100000);p=parse(raw);
  }
  const {op,data:d}=p;
  if(!get)need(d&&typeof d==='object'&&!Array.isArray(d));
+ if(reader){
+  if(get||!['clientList','clientDetail','clientMap'].includes(op))return json({ok:false,error:'Read-only access.'},403);
+  return directory({op,d,sql,need,text,json,env,digest,request})
+ }
  if(owner&&op==='settings'){
   need(['Yes','No'].includes(d.open)&&['3','7','14','30'].includes(d.days));
   const c={ids:d.ids==='Yes'?'Yes':'No',owner:email(d.owner),reply:email(d.reply),notice:text(d.notice,3000,true,true),rules:text(d.rules,4500,true,true),thanks:text(d.thanks,1200,true,true),days:d.days,paused:text(d.paused,20),open:d.open};
@@ -42,7 +48,7 @@ async function handle(request,env){
  const cfg=parse((await sql('SELECT data FROM settings WHERE id=1').first()).data);
  const version=(await digest(cfg.notice)).slice(0,16);
  const available=g=>g&&!cfg.paused.split(',').includes(g.id);
- if(get)return json({ok:true,open:cfg.open==='Yes',groups:catalog.groups.filter(available).map(({id,title,services,slug})=>({id,title,services,slug})),contact:cfg.reply,notice:cfg.notice,version,siteKey:env.DESK_SITE_KEY,areas:catalog.areas});
+ if(get)return json({ok:true,open:cfg.open==='Yes',groups:catalog.groups.filter(available).map(({id,title,services,slug})=>({id,title,services,slug})),contact:cfg.reply,notice:cfg.notice,version,mapEmbedKey:env.DESK_MAPS_EMBED_KEY||'',siteKey:env.DESK_SITE_KEY,areas:catalog.areas});
  if(owner&&op==='pull'){
   const rows=await sql('SELECT * FROM events WHERE seq>? ORDER BY seq LIMIT 75',Number(d.cursor)||0).all();
   return json({ok:true,events:rows.results.map(r=>({...r,item:parse(r.item)}))});

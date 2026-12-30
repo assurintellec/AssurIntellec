@@ -27,3 +27,6 @@
 /desk-catalog.mjs
 
 /accounts.mjs
+
+/desk-identity.mjs
+/desk-directory.mjs

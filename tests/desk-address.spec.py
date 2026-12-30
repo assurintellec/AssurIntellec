@@ -23,8 +23,13 @@ def setup(page):
     page.on('pageerror',lambda e:errors.append(str(e)))
     page.on('request',lambda r:requests.append(r.url))
     page.add_init_script("window.turnstile={render(){return 'demo'},getResponse(){return 'mock'},reset(){}}")
+    page.context.grant_permissions(['geolocation'],origin=origin)
+    page.context.set_geolocation({'latitude':21.17,'longitude':72.83,'accuracy':12})
+    page.route('https://www.openstreetmap.org/**',lambda r:r.fulfill(body='Map test double'))
     page.route('**/api/desk/v1',api)
     page.goto(origin+'/desk/index.html')
+    page.locator('#joinTab').wait_for()
+    if page.viewport_size['width']==1400:proof(page,'signin')
     page.locator('#joinTab').click()
 def proof(page,label):
     if os.environ.get('PREVIEW'):
@@ -106,9 +111,32 @@ def cases(page):
     expect(page.locator('#phoneHint')).to_contain_text('+919123456789')
     print('PASS phone formatting, pasted codes, independent phone and address countries')
     check('395010','Gujarat','Surat')
-    for k,v in dict(email='trial@example.com',name='Example Account',company='Individual',phone='9998880000',address='Example Street',lat='21',lng='71',password='A fictional long passphrase',confirmPassword='A fictional long passphrase').items():
+    for k,v in dict(email='trial@example.com',name='Example Account',company='Individual',phone='9998880000',address='Example Street',password='A fictional long passphrase',confirmPassword='A fictional long passphrase').items():
         field(k).fill(v)
     field('consent').check()
+    assert not page.locator('input[name=lat],input[name=lng]').count()
+    page.locator('#submitGate').click()
+    expect(page.locator('#geoState')).to_contain_text('Use my location')
+    assert not joins
+    page.locator('#geo').click()
+    expect(page.locator('#mapBox')).to_be_visible()
+    assert '21.170000%2C72.830000' in page.locator('#mapBox iframe').get_attribute('src')
+    for sample,key in [('9988','mobile number'),('acco','name'),('rIaL','email address'),('TReE','street address'),('3950','postal code')]:
+        field('password').fill('Random decent '+sample+' test')
+        expect(page.locator('#passwordHint')).to_contain_text(key)
+    field('password').fill('A fictional long passphrase')
+    field('password').press('Control+v')
+    expect(page.locator('#passwordHint')).to_contain_text('Pasting')
+    assert field('password').evaluate('i=>!i.dispatchEvent(new Event("drop",{bubbles:true,cancelable:true}))')
+    eye=page.locator('.eye').first
+    eye.click()
+    expect(field('password')).to_have_attribute('type','text')
+    expect(field('confirmPassword')).to_have_attribute('type','password')
+    page.evaluate("window.dispatchEvent(new Event('blur'))")
+    expect(field('password')).to_have_attribute('type','password')
+    assert not joins
+    print('PASS mandatory pin, automatic map, personal password rules, clipboard, eye masking')
+    proof(page,'pin')
     pin.fill('39501')
     page.locator('#submitGate').click()
     assert not joins
@@ -117,7 +145,7 @@ def cases(page):
     expect(page.locator('#account h2')).to_have_text('Check your email')
     assert len(joins)==1
     data=joins[0]
-    assert data['mode']=='join' and data['consent'] and data['version']=='test'
+    assert data['location']=='Device' and data['accuracy']==12 and data['mode']=='join' and data['consent'] and data['version']=='test'
     assert [data[k] for k in ('phone','country','state','city','postal','address')]==['919998880000','India','Gujarat','Surat','395010','Example Street']
     if os.getenv('TEST_CAPTURE'):
         pathlib.Path(os.environ['TEST_CAPTURE']).write_text(json.dumps(data))
@@ -183,7 +211,7 @@ with sync_playwright() as p:
     expect(m.locator('#begin [name=country]')).to_have_value('US')
     print('PASS slow lookup preserves manual correction and switching countries discards stale requests')
     assert not errors,errors
-    assert all(u.startswith(origin+'/') and '395010' not in u for u in requests)
+    assert all((u.startswith(origin+'/') or u.startswith('https://www.openstreetmap.org/export/embed.html?')) and '395010' not in u for u in requests)
     print('PASS offline fallback and no external address requests')
     b.close()
 srv.shutdown()

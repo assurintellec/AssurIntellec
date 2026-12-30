@@ -37,3 +37,7 @@ class_name = "DeskPassword"
 [[migrations]]
 tag = "desk-password-v1"
 new_sqlite_classes = ["DeskPassword"]
+
+# Remove expired verification, location and session records, including on quiet days.
+[triggers]
+crons = ["*/15 * * * *"]

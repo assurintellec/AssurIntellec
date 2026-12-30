@@ -1,4 +1,6 @@
-// Version 4. Client authentication, mobile challenge and document access stay on the same origin.
+import {passwordProblem} from './desk/password-policy.js';
+import {expireDeskData,additions,already,conflictSQL,inProgress,mobile,position,mailKey,confirmMobile,notifyActivation} from './desk-identity.mjs';
+// Version 5. Client authentication, mobile challenge and document access stay on the same origin.
 export const tables=[
  'CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL,data TEXT NOT NULL)',
  'CREATE TABLE IF NOT EXISTS pending(token TEXT PRIMARY KEY,email TEXT UNIQUE,proof TEXT,profile TEXT,expires INTEGER,attempts INTEGER,sent INTEGER)',
@@ -12,7 +14,8 @@ export const tables=[
  'CREATE INDEX IF NOT EXISTS phone_challenges_poll ON phone_challenges(poll_hash)',
  'CREATE TABLE IF NOT EXISTS auth_challenges(token TEXT PRIMARY KEY,client TEXT NOT NULL,kind TEXT NOT NULL,secret TEXT,expires INTEGER NOT NULL,created INTEGER NOT NULL,attempts INTEGER NOT NULL DEFAULT 0)',
  'CREATE TABLE IF NOT EXISTS password_resets(token TEXT PRIMARY KEY,client TEXT NOT NULL,expires INTEGER NOT NULL)',
- 'CREATE TABLE IF NOT EXISTS recovery_codes(client TEXT NOT NULL,code_hash TEXT NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(client,code_hash))'
+ 'CREATE TABLE IF NOT EXISTS recovery_codes(client TEXT NOT NULL,code_hash TEXT NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(client,code_hash))',
+ ...additions
 ];
 const dayMs=86400000,MB=1048576;
 const encode=new TextEncoder();
@@ -103,11 +106,6 @@ async function makePhoneChallenge(profile,env,sql,stamp,digest,uid){
  await sql('INSERT INTO phone_challenges(id,client,phone,code_hash,poll_hash,expires,attempts,verified) VALUES(?,?,?,?,?,?,0,0)',challengeId,profile.id,phone,await digest('WA:'+code+env.DESK_MASTER),await digest(pollToken),stamp+5*60*1000).run();
  return {configured:true,code,pollToken,whatsappPhone:waPhone,whatsappUrl:'https://wa.me/'+waPhone+'?text='+encodeURIComponent('VERIFY '+code),expiresAt:new Date(stamp+5*60*1000).toISOString()}
 }
-async function verifyTurnstile(challenge,env,need){
- need(typeof challenge==='string'&&challenge.length>0&&challenge.length<2049,'Please complete verification.');
- const v=await (await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',body:new URLSearchParams({secret:env.DESK_TURNSTILE_SECRET,response:challenge})})).json();
- need(v.success&&v.hostname==='www.assurintellec.in'&&v.action==='desk','Please retry verification.')
-}
 export async function accounts(o){
  const {op,d,env,request,owner,cfg,sql,db,event,need,text,email,digest,uid,json,version,challenge,now,url,deliver}=o;
  const stamp=Date.now(),session=(request.headers.get('cookie')||'').match(/(?:^|;\s*)__Host-desk=([a-f0-9]{64})(?:;|$)/)?.[1]||'';
@@ -116,21 +114,35 @@ export async function accounts(o){
   r.headers.set('Set-Cookie','__Host-desk='+token+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+age);
   return r
  }
- const getProfile=async row=>row?{...JSON.parse(row.data),id:row.id,email:row.email}:null;
+ const getProfile=async row=>{
+  if(!row)return null;
+  const profile={...JSON.parse(row.data),id:row.id,email:row.email};
+  delete profile.password;delete profile.passwordHash;delete profile.password_hash;
+  return profile
+ };
  const obtain=async id=>getProfile(await sql('SELECT * FROM accounts WHERE id=?',id).first());
  // Only fixed event categories and a client reference go to the desktop.
  const security=(client,action)=>event('account-security',{client,event:action,at:now()});
- async function createSession(profile,extra={}){
-  const key=uid()+uid();
-  const action=extra.recoveryUsed?'recovery_login':extra.recoveryCodes?'enrolled':'login';
-  await db.batch([sql('INSERT INTO sessions VALUES(?,?,?)',await digest(key),profile.id,stamp+4*3600000),security(profile.id,action)]);
-  return result({profile,...extra},key,14400)
- }
- async function issueRecoveryCodes(client){
-  await sql('DELETE FROM recovery_codes WHERE client=?',client).run();
-  const codes=Array.from({length:10},()=>{const x=uid().slice(0,16).toUpperCase();return x.match(/.{4}/g).join('-')});
-  const writes=[];for(const code of codes)writes.push(sql('INSERT INTO recovery_codes(client,code_hash,created) VALUES(?,?,?)',client,await digest('RECOVERY:'+client+':'+code),stamp));
-  if(writes.length)await db.batch(writes);return codes
+ // Redeem exactly one challenge and create the session in one transaction. A
+ // simultaneous reset, authenticator or recovery submission must not issue a second session.
+ async function completeAuth(row,action,apply) {
+  const key=uid()+uid(),expires=stamp+4*3600000,client=row.client;
+  const statements=[apply,
+    sql('DELETE FROM auth_challenges WHERE token=? AND changes()=1',row.token),
+    sql('INSERT INTO sessions SELECT ?,?,? WHERE changes()=1',await digest(key),client,expires),
+    sql("INSERT INTO events(kind,item) SELECT 'account-security',? WHERE changes()=1",JSON.stringify({client,event:action,at:now()}))];
+  const extra={};
+  if(action==='enrolled'){
+   extra.recoveryCodes=Array.from({length:10},()=>uid().slice(0,16).toUpperCase().match(/.{4}/g).join('-'));
+   const sessionHash=await digest(key);
+   statements.push(sql('DELETE FROM recovery_codes WHERE client=? AND EXISTS (SELECT 1 FROM sessions WHERE token=?)',client,sessionHash));
+   for(const code of extra.recoveryCodes){
+    statements.push(sql('INSERT INTO recovery_codes SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM sessions WHERE token=?)',client,await digest('RECOVERY:'+client+':'+code),stamp,sessionHash));
+   }
+  }else if(action==='recovery_login')extra.recoveryUsed=true;
+  const out=await db.batch(statements);
+  need(out[2].meta.changes===1,'Verification has expired or was already used. Sign in again.');
+  return result({profile:await obtain(client),...extra},key,14400)
  }
  async function current(){
   const row=session?await sql('SELECT a.* FROM sessions s JOIN accounts a ON a.id=s.client WHERE s.token=? AND s.expires>?',await digest(session),stamp).first():null;
@@ -140,20 +152,54 @@ export async function accounts(o){
   return profile
  }
  const ready=!!env.DESK_FILES&&/^[a-fA-F0-9]{64}$/.test(env.DESK_FILE_KEY||'');
- const verifiedPhone=async id=>{const p=await obtain(id);return p?.phoneVerified===true};
+ function enforcePassword(password,profile){
+  const message=passwordProblem(password,profile);need(!message,message)
+ }
+ async function limit(scope,identifier,max) {
+  const key=await digest(scope+':'+identifier+':'+Math.floor(stamp/3600000));
+  const row=await sql('INSERT INTO limits VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET count=count+1 RETURNING count',key,stamp+3600000).first();
+  need(row&&row.count<=max,'Too many requests. Try again later.')
+ }
+ const ipAddress=request.headers.get('CF-Connecting-IP')||'local';
+ const cleanup=()=>expireDeskData(db,stamp);
+ const duplicate=()=>json({ok:false,code:'ALREADY_REGISTERED',error:already},409);
+ let desktopLocation;
+
  async function requireTurnstile(){
+  if(op!=='desktopVerify'&&typeof challenge==='string'&&/^desktop:[a-f0-9]{32}$/.test(challenge)){
+   const purpose=op==='begin'?d.mode:op;
+   const row=await sql('DELETE FROM desktop_proofs WHERE token=? AND purpose=? AND expires>? RETURNING position',await digest(challenge.slice(8)),purpose,stamp).first();
+   need(row,'Repeat the desktop security check. The code is invalid, expired or already used.');
+   desktopLocation=JSON.parse(row.position);
+   return
+  }
   need(typeof challenge==='string'&&challenge.length>0&&challenge.length<2049,'Please complete verification.');
   const response=await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',body:new URLSearchParams({secret:env.DESK_TURNSTILE_SECRET,response:challenge,remoteip:request.headers.get('CF-Connecting-IP')||''})});
   const v=await response.json();need(v.success&&v.hostname==='www.assurintellec.in'&&v.action==='desk','Please retry verification.')
  }
+ if(op==='desktopVerify'&&!owner){
+  need(['join','login','passwordLogin','passwordResetStart'].includes(d.purpose));
+  await requireTurnstile();
+  await limit('desktop',ipAddress,40);
+  const pin=d.purpose==='join'?position(d,need,stamp):{};
+  if(d.purpose==='join')need(cfg.open==='Yes'&&d.consent===true&&d.version===version,'Confirm the current location notice.');
+  const code=uid();
+  await db.batch([sql('DELETE FROM desktop_proofs WHERE expires<=?',stamp),sql('INSERT INTO desktop_proofs VALUES(?,?,?,?)',await digest(code),d.purpose,JSON.stringify(pin),stamp+180000)]);
+  return json({ok:true,code})
+ }
  async function startPhone(profile){
+  if(profile.policyVersion!==5&&/^(?:in|india|)$/i.test(profile.country||'')){
+   profile={...profile,phone:mobile(profile.phone,true)||profile.phone};
+  }
   need(/^\d{10,15}$/.test(normalizePhone(env.WA_BUSINESS_PHONE))&&env.DESK_MASTER&&/^[a-f0-9]{64}$/i.test(env.DESK_MASTER),'WhatsApp mobile verification is not configured. Please contact AssurIntellec.');
   need(/^\d{10,15}$/.test(normalizePhone(profile.phone)),'The registered mobile number is missing a valid country code. Contact AssurIntellec to update it.');
   return makePhoneChallenge(profile,env,sql,stamp,digest,uid)
  }
- async function newAuthChallenge(profile,kind){
+ async function newAuthChallenge(profile,kind,passwordHash){
   await sql('DELETE FROM auth_challenges WHERE expires<=?',stamp).run();
-  const token=uid()+uid();await sql('INSERT INTO auth_challenges(token,client,kind,secret,expires,created,attempts) VALUES(?,?,?,NULL,?,?,0)',await digest(token),profile.id,kind,stamp+10*60*1000,stamp).run();
+  const token=uid()+uid();
+  const result=await sql('INSERT INTO auth_challenges(token,client,kind,secret,expires,created,attempts) SELECT ?,?,?,NULL,?,?,0 WHERE EXISTS (SELECT 1 FROM credentials WHERE client=? AND password_hash=?)',await digest(token),profile.id,kind,stamp+10*60*1000,stamp,profile.id,passwordHash).run();
+  need(result.meta.changes===1,'Sign in with your current password.');
   return token
  }
  const authRow=async(token,kind)=>{
@@ -173,48 +219,59 @@ export async function accounts(o){
    if(d.mode==='join'){
     // A temporary allow-list keeps new registrations restricted during a staged rollout.
     if(env.DESK_PILOT_EMAIL) need(mail===String(env.DESK_PILOT_EMAIL).trim().toLowerCase(),'New accounts are limited to the trial address during setup.');
-    need(env.WA_APP_SECRET&&env.WA_WEBHOOK_VERIFY_TOKEN,'Mobile verification is not configured yet.');
+    need((env.WA_APP_SECRET&&env.WA_WEBHOOK_VERIFY_TOKEN)||(env.ENGAGE_WEBHOOK_SECRET&&env.ENGAGE_PHONE_NUMBER_ID&&normalizePhone(env.WA_BUSINESS_PHONE)==='917600666436'),'Mobile verification is not configured yet.');
     need(cfg.open==='Yes'&&d.consent===true&&d.version===version,'Check the current privacy notice and registration status.');
-    need(typeof d.password==='string'&&d.password.length>=15&&d.password.length<=128&&d.password===d.confirmPassword,'Use a password of at least 15 characters and confirm it.');
+    need(d.password===d.confirmPassword,'Passwords do not match.');
     need(/^\d{10,15}$/.test(normalizePhone(env.WA_BUSINESS_PHONE)),'WhatsApp mobile verification is not configured yet. Please contact AssurIntellec.');
     profile={};for(const [k,l] of Object.entries({name:95,company:140,phone:30,address:220,city:95,state:90,postal:16,country:75}))profile[k]=text(d[k],l,true);
-    need(/^\+?[\d ()-]{8,24}$/.test(profile.phone)&&/^\d{10,15}$/.test(profile.phone.replace(/\D/g,'')),'Enter a mobile number with country code.');
-    for(const [k,max] of [['lat',90],['lng',180]]){const n=text(d[k],18,true);need(/^-?\d+(\.\d+)?$/.test(n)&&Math.abs(+n)<=max,'Check current coordinates.');profile[k]=Number(n).toFixed(6)}
-    profile.location=d.location==='Device'?'Device':'Manual';profile.notice=cfg.notice;profile.consentAt=now();profile.created=profile.consentAt;
+    profile.phone=mobile(profile.phone,d.phoneFormat!=='international'&&/^(?:india|in)$/i.test(profile.country));
+    need(profile.phone,'Enter a valid mobile number with its international country code.');
+    Object.assign(profile,position(desktopLocation||d,need,stamp));
+    profile.policyVersion=5;
+    profile.notice=cfg.notice;profile.consentAt=now();profile.created=profile.consentAt;
    }
    stage='database';
-   const cleanup=()=>db.batch(['pending','sessions','limits','auth_challenges','phone_challenges'].map(t=>sql('DELETE FROM '+t+' WHERE expires<=?',stamp)));
-   try{await cleanup()}catch(err){
-    // Older installations may have settings but no v4 authentication tables.
-    if(!/no such table: (?:main[.])?(?:pending|sessions|limits|auth_challenges|phone_challenges)\b/i.test(String(err?.message)))throw err;
-    await db.batch(tables.map(statement=>sql(statement)));
-    await cleanup()
-   }
-   const ip=await digest((request.headers.get('CF-Connecting-IP')||'local')+Math.floor(stamp/3600000));
-   for(const [key,max] of [[ip,40],[await digest(mail+Math.floor(stamp/3600000)),6]]){
-    const count=await sql('INSERT INTO limits VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET count=count+1,expires=excluded.expires RETURNING count',key,stamp+3600000).first();need(count.count<=max,'Too many requests. Try again later.')
-   }
-   // Keep an identical public response for existing addresses and fresh signups.
+   await cleanup();
+   await limit('join-ip',ipAddress,40);
+   await limit('join-mail',mail,6);
+   const existing=await sql('SELECT * FROM accounts WHERE '+mailKey+'=?',mail).first();
    if(profile){
+    await limit('join-phone',profile.phone,6);
+    if(existing||await sql(conflictSQL,mail,profile.phone).first())return duplicate();
+    need(!await sql('SELECT id FROM desk_joins WHERE (email=? OR phone=?) AND expires>?',mail,profile.phone,stamp).first(),inProgress);
+    enforcePassword(d.password,{...profile,email:mail});
     stage='password';
     profile.passwordHash=await hashPassword(env,d.password);
-    stage='database'
+    stage='database';
    }
-   const existing=await sql('SELECT id FROM accounts WHERE email=?',mail).first();
-   if(existing&&d.mode==='join')return accepted('sign-in-instead');
    if(existing&&d.mode==='login'){
     const cred=await sql('SELECT client FROM credentials WHERE client=?',existing.id).first();
     if(cred)need(false,'Use your password and authenticator code to sign in.');
-    need(/^\d{10,15}$/.test(normalizePhone(env.WA_BUSINESS_PHONE)),'WhatsApp mobile verification is not configured yet. Please contact AssurIntellec.');
-    need(typeof d.password==='string'&&d.password.length>=15&&d.password.length<=128,'For account security upgrade, enter a new password of at least 15 characters.')
+    need(/^\d{10,15}$/.test(normalizePhone(env.WA_BUSINESS_PHONE)),'WhatsApp mobile verification is not configured yet.');
+    // An unverified email must never become a lookup for a legacy client's personal details.
+    const msg=passwordProblem(d.password,{email:mail});need(!msg,msg);
+    const legacy=await getProfile(existing);
+    const privateProblem=passwordProblem(d.password,legacy);
     stage='password';
-    profile={upgradePasswordHash:await hashPassword(env,d.password)};
+    profile={upgradePasswordHash:await hashPassword(env,d.password),policyVersion:5,privateProblem};
     stage='database';
    }
    if(!profile&&!existing)return accepted('no-upgrade');
    const token=uid()+uid(),code=otp(),hash=await digest(token),proof=await digest(token+code+env.DESK_MASTER);
-   const claim=await sql('INSERT INTO pending VALUES(?,?,?,?,?,0,?) ON CONFLICT(email) DO UPDATE SET token=excluded.token,proof=excluded.proof,profile=excluded.profile,expires=excluded.expires,attempts=0,sent=excluded.sent WHERE pending.sent<=?',hash,mail,proof,profile?JSON.stringify(profile):'',stamp+900000,stamp,stamp-60000).run();
-   if(!claim.meta.changes)return accepted('cooldown');
+   const joining=d.mode==='join';
+   const phone=profile.phone||'';
+   // A parallel request can finish hashing after the first duplicate check.
+   const claim=await sql(`INSERT INTO pending SELECT ?,?,?,?,?,0,?
+     WHERE ?=0 OR (NOT EXISTS (${conflictSQL}) AND
+       NOT EXISTS (SELECT 1 FROM desk_joins WHERE email=? OR phone=?) AND
+       NOT EXISTS (SELECT 1 FROM pending WHERE email<>? AND expires>? AND json_extract(nullif(profile,''),'$.phone')=?))
+     ON CONFLICT(email) DO UPDATE SET token=excluded.token,proof=excluded.proof,
+     profile=excluded.profile,expires=excluded.expires,attempts=0,sent=excluded.sent WHERE pending.sent<=?`,
+     hash,mail,proof,JSON.stringify(profile),stamp+900000,stamp,joining?1:0,mail,phone,mail,phone,mail,stamp,phone,stamp-60000).run();
+   if(!claim.meta.changes){
+    if(joining&&await sql(conflictSQL,mail,phone).first())return duplicate();
+    need(false,'Verification is already in progress. Check the latest email or wait before trying again.')
+   }
    const requested=['hire','apply'].includes(d.route)?'?form='+d.route:/^[0-6]$/.test(d.division)?'?group='+d.division:'';
    const link=url+requested+'#verify='+token;
    const body='Open this link and enter the six-digit code within 15 minutes.\n\n'+link+'\n\nCode '+code+'\n\nIf you did not request this email, ignore it. Never share the link or code.';
@@ -262,26 +319,37 @@ export async function accounts(o){
   const hash=await digest(d.token),proof=await digest(d.token+d.code+env.DESK_MASTER);
   const row=await sql('UPDATE pending SET attempts=attempts+1 WHERE token=? AND expires>? AND attempts<5 RETURNING *',hash,stamp).first();need(row&&row.proof===proof,bad);
   const consumed=await sql('DELETE FROM pending WHERE token=? AND proof=? AND expires>? RETURNING email',hash,proof,stamp).first();need(consumed,bad);
-  let welcome=false,phoneChallenge=null;
+  let phoneChallenge=null;
   if(row.profile){
    const p=JSON.parse(row.profile);
+   need(p.policyVersion===5,'This registration link predates the security update. Please start again.');
    if(p.upgradePasswordHash){
-    const account=await sql('SELECT * FROM accounts WHERE email=?',row.email).first();need(account,'Account unavailable.');
+    need(!p.privateProblem,p.privateProblem);
+    const account=await sql('SELECT * FROM accounts WHERE '+mailKey+'=?',row.email).first();need(account,'Account unavailable.');
     const existingCred=await sql('SELECT client FROM credentials WHERE client=?',account.id).first();need(!existingCred,'This account has already been upgraded.');
     await sql('INSERT INTO credentials(client,password_hash,totp_cipher,totp_enabled,last_step,updated) VALUES(?,?,NULL,0,0,?)',account.id,p.upgradePasswordHash,stamp).run();
-    const profile=await getProfile(account);phoneChallenge=await startPhone(profile)
+    const profile=await getProfile(account);if(!profile.phoneVerified)phoneChallenge=await startPhone(profile)
    }else{
     need(cfg.open==='Yes'&&p.notice===cfg.notice,'Registration changed. Please start again.');
-    const passwordHash=p.passwordHash;delete p.passwordHash;p.verifiedAt=new Date(stamp).toISOString();p.created=p.verifiedAt;p.phoneVerified=false;
+    const passwordHash=p.passwordHash;delete p.passwordHash;
+    need(passwordHash&&p.location==='Device'&&p.phone===mobile(p.phone),'Please start registration again.');
+    p.verifiedAt=new Date(stamp).toISOString();
     const prefix=minute(stamp);
-    const made=await sql("INSERT OR IGNORE INTO accounts(id,email,data) SELECT ?||printf('%03d',COUNT(*)+1),?,? FROM accounts WHERE id LIKE ?",prefix,row.email,JSON.stringify(p),prefix+'%').run();
-    welcome=!!made.meta.changes;const account=await sql('SELECT * FROM accounts WHERE email=?',row.email).first();need(account,'Registration could not be completed.');
-    if(welcome){await sql('INSERT INTO credentials(client,password_hash,totp_cipher,totp_enabled,last_step,updated) VALUES(?,?,NULL,0,0,?)',account.id,passwordHash,stamp).run();await event('account',await getProfile(account)).run()}
-    const profile=await getProfile(account);phoneChallenge=await startPhone(profile);
-    if(welcome){const ref=profile.id;await Promise.all([deliver({id:ref+'-new',ref,contact:cfg.owner,subject:'Client email verified · '+ref,body:profile.name+'\n'+profile.company+'\n'+profile.email+'\n'+profile.phone+'\nReview this account in Clients.'},'owner'),deliver({id:ref+'-welcome',ref,contact:profile.email,subject:'AssurIntellec | Email verified – finish mobile verification',body:'Your email is verified. Finish mobile verification by sending the code on WhatsApp from your registered number.\n'+url},'owner')])}
+    const staged=await db.batch([
+      sql('DELETE FROM desk_joins WHERE expires<=?',stamp),
+      sql(`INSERT OR IGNORE INTO desk_joins(id,email,phone,profile,password_hash,expires)
+        SELECT ?||printf('%03d',1+coalesce((SELECT max(CAST(substr(id,?) AS INTEGER)) FROM
+          (SELECT id FROM accounts WHERE id LIKE ? UNION ALL SELECT id FROM desk_joins WHERE id LIKE ?)),0)),?,?,?,?,?
+        WHERE NOT EXISTS (${conflictSQL}) RETURNING id`,
+        prefix,prefix.length+1,prefix+'%',prefix+'%',row.email,p.phone,JSON.stringify(p),passwordHash,stamp+300000,row.email,p.phone)
+    ]);
+    const id=staged[1].results[0]?.id;
+    if(!id&&await sql(conflictSQL,row.email,p.phone).first())return duplicate();
+    need(id,inProgress);
+    phoneChallenge=await startPhone({...p,id});
    }
   }else{
-   const account=await sql('SELECT * FROM accounts WHERE email=?',row.email).first();need(account,bad);
+   const account=await sql('SELECT * FROM accounts WHERE '+mailKey+'=?',row.email).first();need(account,bad);
    const cred=await sql('SELECT client FROM credentials WHERE client=?',account.id).first();need(false,cred?'Use password and authenticator login.':'This account needs a security upgrade. Request a fresh sign-in link and create a password.')
   }
   if(phoneChallenge)return json({ok:true,phoneChallenge,notice:'Email verified. Complete WhatsApp mobile verification to continue.'});
@@ -289,19 +357,19 @@ export async function accounts(o){
  }
  if(op==='phoneStatus'&&!owner){
   need(typeof d.pollToken==='string'&&/^[a-f0-9]{64}$/.test(d.pollToken),'Verification session expired.');
-  const poll=await sql('SELECT client,expires,verified FROM phone_challenges WHERE poll_hash=?',await digest(d.pollToken)).first();need(poll,'Verification session expired.');
+  const poll=await sql('SELECT client,expires,verified FROM phone_challenges WHERE poll_hash=?',await digest(d.pollToken)).first();if(!poll)return json({ok:true,verified:false,expired:true});
   const profile=await obtain(poll.client);return json({ok:true,verified:!!poll.verified&&profile?.phoneVerified===true,expired:poll.expires<=stamp})
  }
  if(op==='passwordLogin'&&!owner){
-  const mail=email(d.email);need(typeof d.password==='string'&&d.password.length<=128,'Check your password.');await requireTurnstile();
-  const ip=await digest((request.headers.get('CF-Connecting-IP')||'local')+Math.floor(stamp/3600000));
-  for(const [key,max] of [[ip,25],[await digest(mail+Math.floor(stamp/3600000)),8]]){const count=await sql('INSERT INTO limits VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET count=count+1,expires=excluded.expires RETURNING count',key,stamp+3600000).first();need(count.count<=max,'Too many sign-in attempts. Try again later.')}
-  const account=await sql('SELECT * FROM accounts WHERE email=?',mail).first();const profile=await getProfile(account);const cred=account?await sql('SELECT * FROM credentials WHERE client=?',account.id).first():null;
+  const mail=email(d.email);need(typeof d.password==='string'&&d.password.length>0&&d.password.length<=128,'Check your password.');await requireTurnstile();
+  await limit('login-ip',ipAddress,25);
+  await limit('login-mail',mail,8);
+  const account=await sql('SELECT * FROM accounts WHERE '+mailKey+'=?',mail).first();const profile=await getProfile(account);const cred=account?await sql('SELECT * FROM credentials WHERE client=?',account.id).first():null;
   const valid=await checkPassword(env,String(d.password||''),cred?.password_hash||'pbkdf2-sha256$600000$00000000000000000000000000000000$'+('0'.repeat(64)));
   if(account&&cred&&!valid)await security(account.id,'password_failed').run();
   need(account&&cred&&valid,'Email or password is incorrect.');
   if(profile.phoneVerified!==true){const phoneChallenge=await startPhone(profile);return json({ok:true,needsPhone:true,phoneChallenge})}
-  const kind=cred.totp_enabled===1?'totp':'setup',authToken=await newAuthChallenge(profile,kind);
+  const kind=cred.totp_enabled===1?'totp':'setup',authToken=await newAuthChallenge(profile,kind,cred.password_hash);
   return json({ok:true,authToken,needsTotp:kind==='totp',needsSetup:kind==='setup',profile:{id:profile.id,name:profile.name,email:profile.email}})
  }
  if(op==='totpStart'&&!owner){
@@ -313,47 +381,83 @@ export async function accounts(o){
  if(op==='totpEnable'&&!owner){
   const row=await authRow(d.authToken,'setup');need(row?.secret,'Authenticator setup expired. Sign in again.');
   const secret=await decryptTOTP(row.secret,row.client,env),step=await verifyTOTP(secret,d.code,0);if(!step){await sql('UPDATE auth_challenges SET attempts=attempts+1 WHERE token=?',row.token).run();const a=await sql('SELECT attempts FROM auth_challenges WHERE token=?',row.token).first();if(!a||a.attempts>=5)await sql('DELETE FROM auth_challenges WHERE token=?',row.token).run();await security(row.client,'setup_failed').run();need(false,'Invalid authenticator code. Start sign-in again after five unsuccessful attempts.')} 
-  const applied=await sql("UPDATE credentials SET totp_cipher=?,totp_enabled=1,last_step=?,updated=? WHERE client=? AND totp_enabled=0 AND EXISTS (SELECT 1 FROM auth_challenges WHERE token=? AND client=? AND expires>? AND attempts<5)",row.secret,step,stamp,row.client,row.token,row.client,Date.now()).run();
-  need(applied.meta.changes===1,'Authenticator setup expired. Sign in again.');await sql('DELETE FROM auth_challenges WHERE token=?',row.token).run();const codes=await issueRecoveryCodes(row.client);return await createSession(await obtain(row.client),{recoveryCodes:codes})
+  return completeAuth(row,'enrolled',sql("UPDATE credentials SET totp_cipher=?,totp_enabled=1,last_step=?,updated=? WHERE client=? AND totp_enabled=0 AND EXISTS (SELECT 1 FROM auth_challenges WHERE token=? AND client=? AND expires>? AND attempts<5)",row.secret,step,stamp,row.client,row.token,row.client,Date.now()));
  }
  if(op==='totpVerify'&&!owner){
   const row=await authRow(d.authToken,'totp');need(row,'Authenticator challenge expired. Sign in again.');
   const cred=await sql('SELECT * FROM credentials WHERE client=? AND totp_enabled=1',row.client).first();need(cred?.totp_cipher,'Authenticator is not configured.');
   const secret=await decryptTOTP(cred.totp_cipher,row.client,env),step=await verifyTOTP(secret,d.code,cred.last_step);if(!step){await sql('UPDATE auth_challenges SET attempts=attempts+1 WHERE token=?',row.token).run();const a=await sql('SELECT attempts FROM auth_challenges WHERE token=?',row.token).first();if(!a||a.attempts>=5)await sql('DELETE FROM auth_challenges WHERE token=?',row.token).run();await security(row.client,'totp_failed').run();need(false,'Invalid authenticator code. Try again or use a recovery code.')}
-  const applied=await sql("UPDATE credentials SET last_step=?,updated=? WHERE client=? AND last_step<? AND EXISTS (SELECT 1 FROM auth_challenges WHERE token=? AND client=? AND expires>? AND attempts<5)",step,stamp,row.client,step,row.token,row.client,Date.now()).run();
-  need(applied.meta.changes===1,'Use a fresh authenticator code.');await sql('DELETE FROM auth_challenges WHERE token=?',row.token).run();return await createSession(await obtain(row.client))
+  return completeAuth(row,'login',sql("UPDATE credentials SET last_step=?,updated=? WHERE client=? AND last_step<? AND EXISTS (SELECT 1 FROM auth_challenges WHERE token=? AND client=? AND expires>? AND attempts<5)",step,stamp,row.client,step,row.token,row.client,Date.now()));
  }
  if(op==='recoveryVerify'&&!owner){
   const row=await authRow(d.authToken,'totp');need(row,'Authenticator challenge expired. Sign in again.');
   const code=String(d.code||'').toUpperCase().replace(/\s/g,'');need(/^[A-F0-9]{4}(-[A-F0-9]{4}){3}$/.test(code),'Enter one of your unused recovery codes.');
   const codeHash=await digest('RECOVERY:'+row.client+':'+code),saved=await sql('SELECT client FROM recovery_codes WHERE client=? AND code_hash=?',row.client,codeHash).first();
   if(!saved){await sql('UPDATE auth_challenges SET attempts=attempts+1 WHERE token=?',row.token).run();const a=await sql('SELECT attempts FROM auth_challenges WHERE token=?',row.token).first();if(!a||a.attempts>=5)await sql('DELETE FROM auth_challenges WHERE token=?',row.token).run();await security(row.client,'recovery_failed').run();need(false,'Recovery code invalid or already used.')}
-  const used=await sql("DELETE FROM recovery_codes WHERE client=? AND code_hash=? AND EXISTS (SELECT 1 FROM auth_challenges WHERE token=? AND client=? AND expires>? AND attempts<5)",row.client,codeHash,row.token,row.client,Date.now()).run();
-  need(used.meta.changes===1,'Recovery code invalid or already used.');await sql('DELETE FROM auth_challenges WHERE token=?',row.token).run();return await createSession(await obtain(row.client),{recoveryUsed:true})
+  return completeAuth(row,'recovery_login',sql("DELETE FROM recovery_codes WHERE client=? AND code_hash=? AND EXISTS (SELECT 1 FROM auth_challenges WHERE token=? AND client=? AND expires>? AND attempts<5)",row.client,codeHash,row.token,row.client,Date.now()));
  }
  if(op==='passwordResetStart'&&!owner){
-  await requireTurnstile();const mail=email(d.email),account=await sql('SELECT * FROM accounts WHERE email=?',mail).first();
+  await requireTurnstile();const mail=email(d.email);
+  await limit('reset-ip',ipAddress,15);
+  await limit('reset-mail',mail,4);
+  const account=await sql('SELECT * FROM accounts WHERE '+mailKey+'=?',mail).first();
   const cred=account?await sql('SELECT client FROM credentials WHERE client=?',account.id).first():null;
-  if(account&&cred){const token=uid()+uid();await sql('DELETE FROM password_resets WHERE client=?',account.id).run();await sql('INSERT INTO password_resets VALUES(?,?,?)',await digest(token),account.id,stamp+20*60*1000).run();const link=url+'#reset='+token;await env.DESK_MAIL.fetch('https://mail.internal/send',{method:'POST',headers:{Authorization:'Bearer '+env.EMAIL_WORKER_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({to:mail,subject:'AssurIntellec | Password reset',body:'Use this one-time link within 20 minutes:\n'+link+'\nIf you did not request this, ignore this email.',html:'<h2>AssurIntellec password reset</h2><p><a href="'+link+'">Reset password</a></p><p>This link expires in 20 minutes and can only be used once.</p>',fromName:'AssurIntellec',replyTo:cfg.reply})})}
+  if(account&&cred){const token=uid()+uid();await db.batch([sql('DELETE FROM password_resets WHERE client=?',account.id),sql('INSERT INTO password_resets VALUES(?,?,?)',await digest(token),account.id,stamp+20*60*1000)]);const link=url+'#reset='+token;await env.DESK_MAIL.fetch('https://mail.internal/send',{method:'POST',headers:{Authorization:'Bearer '+env.EMAIL_WORKER_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({to:mail,subject:'AssurIntellec | Password reset',body:'Use this one-time link within 20 minutes:\n'+link+'\nIf you did not request this, ignore this email.',html:'<h2>AssurIntellec password reset</h2><p><a href="'+link+'">Reset password</a></p><p>This link expires in 20 minutes and can only be used once.</p>',fromName:'AssurIntellec',replyTo:cfg.reply})})}
   return json({ok:true,notice:'If the account exists, a password reset email has been sent.'})
  }
  if(op==='passwordResetFinish'&&!owner){
   need(/^[a-f0-9]{64}$/.test(d.token)&&typeof d.password==='string'&&d.password.length>=15&&d.password.length<=128,'Use a password of at least 15 characters.');
   const row=await sql('SELECT * FROM password_resets WHERE token=? AND expires>? ',await digest(d.token),stamp).first();need(row,'Password reset link is invalid or expired.');
+  const stored=await obtain(row.client);need(stored,'The reset link is no longer valid.');
+  enforcePassword(d.password,stored);
+  const previous=await sql('SELECT password_hash FROM credentials WHERE client=?',row.client).first();
+  need(previous,'The reset link is no longer valid.');
+  need(!await checkPassword(env,d.password,previous.password_hash),'Choose a password different from your current password.');
   const hash=await hashPassword(env,d.password);
-  const consumed=await sql('DELETE FROM password_resets WHERE token=? AND expires>?',await digest(d.token),Date.now()).run();
-  need(consumed.meta.changes===1,'Password reset link is invalid or expired.');
-  await db.batch([sql('UPDATE credentials SET password_hash=?,updated=? WHERE client=?',hash,stamp,row.client),sql('DELETE FROM sessions WHERE client=?',row.client),sql('DELETE FROM auth_challenges WHERE client=?',row.client),security(row.client,'password_reset')]);return json({ok:true,notice:'Password updated. Sign in with your new password and authenticator.'})
+  const tokenHash=await digest(d.token);
+  const guard=' AND EXISTS (SELECT 1 FROM password_resets WHERE token=? AND expires>?)';
+  const resetTime=Date.now();
+  const applied=await db.batch([
+   sql('UPDATE credentials SET password_hash=?,updated=? WHERE client=?'+guard,hash,stamp,row.client,tokenHash,resetTime),
+   ...['desk_live','sessions','auth_challenges'].map(t=>sql('DELETE FROM '+t+' WHERE client=?'+guard,row.client,tokenHash,resetTime)),
+   sql('DELETE FROM password_resets WHERE token=? AND expires>?',tokenHash,resetTime),
+   sql("INSERT INTO events(kind,item) SELECT 'account-security',? WHERE changes()=1",JSON.stringify({client:row.client,event:'password_reset',at:now()}))
+  ]);
+  need(applied[0].meta.changes===1,'Password reset link is invalid or expired.');
+  return result({notice:'Password updated. Sign in with your new password and authenticator.'})
+ }
+ if(op==='shareLocation'&&!owner){
+   const profile=await current(),key=await digest(session);
+   if(d.stop===true){
+    await sql('DELETE FROM desk_live WHERE session=?',key).run();return json({ok:true})
+   }
+   need(d.consent===true,'Confirm live sharing.');
+   const fix=position(d,need,stamp,45000);
+   await limit('live',profile.id,300);
+   const saved=await sql(`INSERT INTO desk_live SELECT ?,?,?,? WHERE EXISTS
+     (SELECT 1 FROM sessions WHERE token=? AND expires>?)
+     ON CONFLICT(client) DO UPDATE SET position=excluded.position,session=excluded.session,expires=excluded.expires`,
+     profile.id,key,JSON.stringify(fix),stamp+60000,key,stamp).run();
+   need(saved.meta.changes===1,'Your session has expired.');
+   return json({ok:true})
+ }
+ if(op==='logoutAll'&&!owner){
+   const profile=await current();
+   await db.batch([sql('DELETE FROM desk_live WHERE client=?',profile.id),sql('DELETE FROM sessions WHERE client=?',profile.id),sql('DELETE FROM auth_challenges WHERE client=?',profile.id),security(profile.id,'logout_all')]);
+   return result({})
  }
  if(op==='logout'&&!owner){if(session){
+    await sql('DELETE FROM desk_live WHERE session=?',await digest(session)).run();
     const ended=await sql('DELETE FROM sessions WHERE token=? RETURNING client,expires',await digest(session)).first();
     if(ended&&ended.expires>stamp)await security(ended.client,'logout').run()
    }return result({})}
  if(['consult','apply','hire'].includes(op)&&!owner)return {user:await current()};
+ if(op==='sessionStatus'&&!owner)return json({ok:true,client:(await current()).id});
  if(op==='me'&&!owner){
   const profile=await current(),papers=(await sql('SELECT data FROM papers WHERE client=? ORDER BY rowid DESC',profile.id).all()).results.map(r=>JSON.parse(r.data)).filter(r=>r.status!=='Removed');
   const requests=(await sql("SELECT id,json_extract(data,'$.service') AS service,json_extract(data,'$.created') AS created FROM requests WHERE json_extract(data,'$.clientId')=? ORDER BY rowid DESC LIMIT 100",profile.id).all()).results;
-  return json({ok:true,profile,papers,requests,storage:ready,ids:cfg.ids==='Yes'})
+  const {expires}=await sql('SELECT expires FROM sessions WHERE token=?',await digest(session)).first();
+  return json({ok:true,profile,papers,requests,sessionExpires:expires,storage:ready,ids:cfg.ids==='Yes'})
  }
  if(!['assign','upload','download','removeFile'].includes(op))return null;
  need(ready,'Document storage is unavailable. Contact the administrator.');
@@ -443,17 +547,8 @@ export async function handleWhatsAppWebhook(request,env){
   const rate=await sql('INSERT INTO limits(bucket,count,expires) VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET count=count+1,expires=excluded.expires RETURNING count',bucket,Date.now()+120000).first();
   if(!rate||rate.count>30)continue;
   const codeHash=await digest('WA:'+match[1].toUpperCase()+env.DESK_MASTER);
-  const row=await sql('SELECT * FROM phone_challenges WHERE code_hash=? AND expires>? AND verified=0',codeHash,Date.now()).first();
-  if(!row||row.phone!==from||row.attempts>=5)continue;
-  const account=await sql('SELECT * FROM accounts WHERE id=?',row.client).first();if(!account)continue;
-  let profile;try{profile=JSON.parse(account.data)}catch{continue}
-  const profilePhone=String(profile.phone||'').replace(/\D/g,'');if(profilePhone!==from)continue;
-  profile.phoneVerified=true;profile.mobileVerifiedAt=new Date().toISOString();
-  await db.batch([
-   sql('UPDATE phone_challenges SET verified=1 WHERE id=? AND verified=0 AND expires>?',row.id,Date.now()),
-   sql('UPDATE accounts SET data=? WHERE id=? AND changes()=1',JSON.stringify(profile),row.client),
-   sql("INSERT INTO events(kind,item) SELECT ?,? WHERE changes()=1",'account-security',JSON.stringify({client:row.client,event:'mobile_verified',at:profile.mobileVerifiedAt}))
-  ]);
+  const activated=await confirmMobile(env,from,codeHash);
+  await notifyActivation(env,activated);
  }
  return new Response('EVENT_RECEIVED',{status:200,headers:{'content-type':'text/plain','cache-control':'no-store'}})
 }

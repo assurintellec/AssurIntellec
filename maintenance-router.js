@@ -1,3 +1,4 @@
+import {expireDeskData,confirmMobile,notifyActivation} from './desk-identity.mjs';
 import { handleDesk } from './desk-worker.mjs';
 import { handleWhatsAppWebhook } from './accounts.mjs';
 import { routeSeo } from './seo-router.mjs';
@@ -9,6 +10,9 @@ export { VisitorCounter } from './visitor-counter.js';
 export { DeskPassword } from './cloudflare-worker/desk-password.mjs';
 
 export default {
+  async scheduled(controller,env){
+    if(env.DESK_DB)await expireDeskData(env.DESK_DB);
+  },
   async fetch(request, env) {
     const pathname = new URL(request.url).pathname;
     if (pathname === '/api/desk/engage') return handleEngageWebhook(request, env);
@@ -32,6 +36,20 @@ export default {
       }
       if (new URL(request.url).pathname === '/api/visitor-analytics') {
         return handleAnalyticsRequest(request, env);
+      }
+      if (pathname === '/desk' || pathname === '/desk/') {
+        const target=new URL(request.url);target.pathname='/desk/index.html';
+        return Response.redirect(target,302);
+      }
+      if (pathname==='/desk/index.html'||pathname==='/desk/desktop.html'){
+        const response=await env.ASSETS.fetch(request);
+        const headers=new Headers(response.headers);
+        headers.set('Cache-Control','no-store');
+        headers.set('X-Frame-Options','DENY');
+        headers.set('Referrer-Policy','no-referrer');
+        headers.set('Permissions-Policy','geolocation=(self), camera=(), microphone=()');
+        headers.set('Content-Security-Policy', "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com https://www.google.com https://www.openstreetmap.org; connect-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+        return new Response(response.body,{status:response.status,headers});
       }
       const seoResponse = await routeSeo(request, env);
       if (seoResponse) return seoResponse;
@@ -198,37 +216,8 @@ async function acceptEngageChallenge(env,from,code,eventId,created) {
     engageDigest('WA-SENDER:' + from + Math.floor(now/60000)),
     engageDigest('WA:' + code + env.DESK_MASTER)
   ]);
-  // The account must still have the same email-verified registration and exact phone.
-  // Only the existing challenge hash is queried. Never store the plaintext code.
-  const row = await q(
-    "SELECT p.id,p.client,a.data FROM phone_challenges p JOIN accounts a ON p.client=a.id " +
-    "JOIN credentials c ON c.client=p.client WHERE p.code_hash=? AND p.phone=? " +
-    "AND p.expires>? AND p.verified=0 AND p.attempts<5 AND p.expires<=? LIMIT 1",
-    proof,from,now,created + 305000).first();
-  if (!row) return;
-  const profile = JSON.parse(row.data);
-  if (profile.phoneVerified === true || typeof profile.phone !== 'string' ||
-      profile.phone.replace(/\D/g,'') !== from) return;
-  const stamp = Date.now();
-  const when = new Date(stamp).toISOString();
-  // D1 batch is transactional. Each dependent change requires the previous change.
-  // Recheck expiry, identity and profile in the same transaction as approval.
-  await db.batch([
-    q("INSERT OR IGNORE INTO limits(bucket,count,expires) VALUES(?,1,?)",eventKey,stamp+172800000),
-    q("INSERT INTO limits(bucket,count,expires) SELECT ?,1,? WHERE changes()=1 " +
-      "ON CONFLICT(bucket) DO UPDATE SET count=count+1,expires=excluded.expires",
-      senderKey,stamp+120000),
-    q("UPDATE phone_challenges SET verified=1 WHERE changes()=1 AND " +
-      "(SELECT count FROM limits WHERE bucket=?)<=30 AND id=? AND client=? AND phone=? " +
-      "AND code_hash=? AND verified=0 AND attempts<5 AND expires>? " +
-      "AND expires>CAST(unixepoch('subsec')*1000 AS INTEGER) " +
-      "AND EXISTS (SELECT 1 FROM accounts a JOIN credentials c ON a.id=c.client " +
-      "WHERE a.id=phone_challenges.client AND json_extract(a.data,'$.phone')=? " +
-      "AND coalesce(json_extract(a.data,'$.phoneVerified'),0)=0)",
-      senderKey,row.id,row.client,from,proof,stamp,profile.phone),
-    q("UPDATE accounts SET data=json_set(data,'$.phoneVerified',json('true')," +
-      "'$.mobileVerifiedAt',?) WHERE id=? AND changes()=1",when,row.client),
-    q("INSERT INTO events(kind,item) SELECT 'account-security',? WHERE changes()=1",
-      JSON.stringify({client:row.client,event:'mobile_verified',at:when}))
-  ]);
+  const rate=await q('INSERT INTO limits VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET count=count+1 RETURNING count',senderKey,now+120000).first();
+  if(!rate||rate.count>30)return;
+  const activated=await confirmMobile(env,from,proof,{eventKey,created});
+  await notifyActivation(env,activated);
 }

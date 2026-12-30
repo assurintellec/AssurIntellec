@@ -331,9 +331,18 @@ const deskAddress = (() => {
     changeCountry(false);
     return {
       destroy() { controller.abort(); },
+      profile() {
+        const raw=Object.fromEntries(new FormData(form));
+        const parsed=window.libphonenumber?.parsePhoneNumberFromString(phone.value.trim().replace(/^00/,'+'),dial.value);
+        raw.phone=parsed?.number||phone.value;
+        raw.state=state.disabled?other.value:state.value;
+        raw.country=deskPlaces[country.value]?.[0]||'';
+        return raw;
+      },
       collect(data) {
         checkPostal();
         data.phone = mobile();
+        data.phoneFormat = 'international';
         for (const el of [city,other,address,postal]) {
           if (!el.disabled && !el.value.trim()) el.setCustomValidity('Please enter a value.');
         }
