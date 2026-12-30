@@ -48,3 +48,31 @@ nav{flex-wrap:wrap}nav button{flex:auto;min-width:90px} [hidden]{display:none!im
 #mailResult .destination{font-weight:650;overflow-wrap:anywhere}
 #mailResult h2:focus{outline:none}
 #retryMail{max-width:100%}
+
+/* Authenticator enrollment uses a private, local canvas with a white quiet zone. */
+#account .auth-setup {
+ display:grid;grid-template-columns:minmax(0,246px) minmax(0,1fr);
+ align-items:center;gap:clamp(18px,2vw,28px);margin:22px 0 24px;
+}
+#authQR {
+ width:min(246px,100%);padding:4px;justify-self:center;
+ background:white;border:1px solid #d6e2e8;border-radius:16px;
+}
+#authQR canvas {display:block;width:100%;height:auto;image-rendering:pixelated}
+.auth-guide {counter-reset:instruction;font-size:14px}
+.auth-guide p {margin:0 0 14px}
+.auth-guide p:not(.hint) {position:relative;padding-left:36px}
+.auth-guide p:not(.hint)::before {
+ counter-increment:instruction;content:counter(instruction);
+ position:absolute;left:0;top:-1px;width:25px;height:25px;display:grid;
+ place-items:center;color:#106052;background:#e4f3ee;border-radius:50%;
+ font-size:13px;font-weight:750;
+}
+.auth-guide .hint {margin:0;padding-top:12px;border-top:1px solid #e0e8ee}
+#totpForm input {letter-spacing:.25em;font-size:20px;font-variant-numeric:tabular-nums}
+#totpForm .primary {width:100%;margin-top:16px}
+@media(max-width:590px),(min-width:801px) and (max-width:910px) {
+ #account .auth-setup {grid-template-columns:1fr}
+ #authQR {width:min(238px,100%)}
+ .auth-guide p {margin-bottom:10px}
+}

@@ -261,6 +261,10 @@ function renderHeader(site) {
       </div>
       ${social}
     </nav>
+    ${document.body.dataset.page === 'home' ? `<div class="account-actions" role="group" aria-label="Account">
+      <a href="/desk/index.html?auth=login" class="account-login">Log in</a>
+      <a href="/desk/index.html?auth=signup" class="account-signup">Sign up<svg aria-hidden="true" viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10h14m-6-6 6 6-6 6"/></svg></a>
+    </div>` : ''}
     <button class="menu-toggle" id="menuToggle" type="button" aria-controls="mainNav" aria-expanded="false" aria-label="${escapeHtml(ui.menu_open_label || 'Open navigation')}" title="${escapeHtml(ui.menu_open_label || 'Open navigation')}"><span class="menu-toggle-icon" aria-hidden="true"></span></button>
   </div></header>`;
   document.getElementById('site-header').innerHTML = html;
@@ -2353,4 +2357,4 @@ function renderPremiumService(service, site) {
   if('IntersectionObserver' in window){const observer=new IntersectionObserver(entries=>{entries.forEach(entry=>{if(entry.isIntersecting)anchors.forEach(a=>a.classList.toggle('ps2-active',a.getAttribute('href')==='#'+entry.target.id));});},{rootMargin:'-22% 0px -65% 0px'});main.querySelectorAll('section[id]').forEach(x=>observer.observe(x));}
 }
 
-import('/desk/entry.js').catch(()=>{});
+if (document.body.dataset.page !== 'home') import('/desk/entry.js').catch(()=>{});

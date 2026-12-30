@@ -168,9 +168,30 @@ function gate(){
   poll();pollTimer=setInterval(poll,3000);
  }
  async function beginTotp(authToken,setup){
-  let started=null;if(setup)started=await call('totpStart',{authToken});
-  panel.innerHTML='<div class="overline">Two-step verification</div><h2>'+(setup?'Set up Google Authenticator':'Enter your authenticator code')+'</h2>'+(setup?'<p>Open Google Authenticator, choose Add a code, then enter this key manually. Keep the key private. After adding it, enter the current six-digit code below.</p><div class="note" id="totpSecret"></div><p class="hint">Account: '+safe(started.account)+'</p>':'<p>Open Google Authenticator and enter the current six-digit code for AssurIntellec.</p>')+'<form id="totpForm">'+boxField('code','Six-digit code',6,'text','pattern="[0-9]{6}" inputmode="numeric" autocomplete="one-time-code" required')+'<button class="primary">'+(setup?'Enable two-step verification':'Verify and sign in')+'</button></form><p class="hint">The code changes every 30 seconds. Check your device clock if a valid code is rejected.</p>';
-  if(setup)$('totpSecret').textContent=started.secret;
+  let qr, instructions;
+  if(setup){
+   const started=await call('totpStart',{authToken});
+   try{
+    const {authenticatorQR}=await import('./vendor/authenticator-qr-4.5.js');
+    qr=authenticatorQR(started.otpauth);
+   }catch{
+    throw Error('Your QR code could not load. Refresh the page and sign in again.');
+   }
+   instructions=`<div class="auth-setup">
+    <div id="authQR"></div>
+    <div class="auth-guide">
+     <p>Open <strong>Google Authenticator</strong> on your phone.</p>
+     <p>Tap <strong>+</strong>, choose <strong>Scan a QR code</strong> and scan the square on this screen.</p>
+     <p>Enter the six-digit code shown for <strong>AssurIntellec</strong> below.</p>
+     <p class="hint">Keep this QR code private. On a phone? Sign in on a computer to display the QR code there.</p>
+    </div>
+   </div>`;
+  }else{
+   instructions='<p>Open Google Authenticator and enter the current six-digit code for AssurIntellec.</p>';
+  }
+  panel.innerHTML='<div class="overline">Two-step verification</div><h2>'+(setup?'Set up Google Authenticator':'Enter your authenticator code')+'</h2>'+instructions+'<form id="totpForm">'+boxField('code','Six-digit code',6,'text','pattern="[0-9]{6}" inputmode="numeric" autocomplete="one-time-code" required')+'<button class="primary">'+(setup?'Enable two-step verification':'Verify and sign in')+'</button></form><p class="hint">The code changes every 30 seconds. Check your device clock if a valid code is rejected.</p>';
+  if(setup)$('authQR').append(qr);
+  panel.scrollIntoView({block:'start',behavior:'instant'});
   $('totpForm').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{const out=await call(setup?'totpEnable':'totpVerify',{authToken,code:e.target.elements.code.value});if(setup&&out.recoveryCodes){panel.innerHTML='<div class="overline">Save your recovery codes</div><h2>Keep these codes private</h2><p>Each code can be used once if you lose access to Google Authenticator. They are shown only now. Save them in a password manager or offline secure location.</p><textarea id="recoveryCodes" rows="8" readonly></textarea><label class="tick"><input type="checkbox" id="savedRecovery">I have saved these recovery codes in a safe place.</label><button class="primary" id="finishRecovery" disabled>Continue to my account</button>';$('recoveryCodes').value=out.recoveryCodes.join('\n');$('recoveryCodes').onclick=e=>e.target.select();$('savedRecovery').onchange=e=>{$('finishRecovery').disabled=!e.target.checked};$('finishRecovery').onclick=()=>location.replace(location.pathname+location.search)}else location.replace(location.pathname+location.search)}catch(ex){error(ex);b.disabled=false}};
   if(!setup){const recovery=document.createElement('button');recovery.type='button';recovery.textContent='Use a recovery code instead';recovery.onclick=()=>{panel.innerHTML='<div class="overline">Account recovery</div><h2>Use a recovery code</h2><p>Enter one unused code that you saved when setting up your authenticator.</p><form id="recoveryForm">'+boxField('code','Recovery code',19,'text','autocomplete="one-time-code" required')+'<button class="primary">Verify recovery code</button></form>';$('recoveryForm').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{await call('recoveryVerify',{authToken,code:e.target.elements.code.value});location.replace(location.pathname+location.search)}catch(ex){error(ex);b.disabled=false}}};panel.append(recovery)}
  }
@@ -255,7 +276,15 @@ function gate(){
   if(join)registrationAddress=deskAddress.mount($('begin'));
   if(join){const f=$('begin').elements;f.lat.oninput=f.lng.oninput=()=>{$('geo').dataset.device=''};$('geo').onclick=()=>{if(!navigator.geolocation)return error(Error('Enter your coordinates manually.'));navigator.geolocation.getCurrentPosition(p=>{if(!$('geo'))return;f.lat.value=p.coords.latitude.toFixed(6);f.lng.value=p.coords.longitude.toFixed(6);$('geo').dataset.device='yes';$('geo').textContent='Location added';error(null)},()=>error(Error('Location unavailable. Enter current coordinates or grant location access.')),{timeout:10000,maximumAge:0})}}
  }
- $('loginTab').onclick=()=>tab(false);$('joinTab').onclick=()=>tab(true);tab(false);
+ $('loginTab').onclick=()=>tab(false);$('joinTab').onclick=()=>tab(true);
+ // Consume the homepage shortcut once. Later verification links should return to login.
+ const entryURL=new URL(location.href);
+ const intent=entryURL.searchParams.get('auth');
+ if(intent==='signup'||intent==='login'){
+  entryURL.searchParams.delete('auth');
+  history.replaceState(history.state,'',entryURL);
+ }
+ tab(!!cfg.open&&intent==='signup');
  $('begin').onsubmit=async e=>{
   e.preventDefault();
   if(sending)return;
