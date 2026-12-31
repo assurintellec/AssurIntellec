@@ -1,0 +1,58 @@
+import {testEnvironment} from './desk-test-env.mjs';
+import assert from 'node:assert/strict';
+import {randomBytes} from 'node:crypto';
+const rand=()=>randomBytes(32).toString('hex');
+const {api,db,mails,env}=await testEnvironment(),device=rand(),other=rand();
+const password=env.DESK_OWNER_PASSWORD=rand(), pin='650974';
+env.DESK_OWNER_EMAIL='owner@example.org';env.DESK_OWNER_KEY=rand();
+const req=async(op,data={},token,dev=device)=>api(op,data,{device:dev,token});
+const expect=async(q,status=200)=>{let r=await q;assert.equal(r.status,status,JSON.stringify(r.out.error));return r.out};
+await expect(api('ownerStart',{},{office:env.DESK_OWNER_KEY}),403);
+await expect(req('pairStart',{password:'wrong'}),403);
+assert.equal(mails.length,0);
+async function pair(){
+ const {challenge}=await expect(req('pairStart',{password}));
+ const code=mails.at(-1).body.match(/\d{8}/)[0];
+ await expect(req('pairFinish',{pin:'123456',code},challenge),400);
+ await expect(req('pairFinish',{pin,code},challenge,other),401);
+ const login=await expect(req('pairFinish',{pin,code},challenge));
+ await expect(req('pairFinish',{pin,code},challenge),401);
+ assert.equal(login.expires-login.serverTime<=7200000,true);
+ assert.ok(login.vault&&login.config.reply);
+ return login;
+}
+const one=await pair();await expect(req('pull',{},one.session));
+await expect(req('pull',{},one.session,other),401);
+await expect(req('pinUnlock',{pin},undefined,other),401);
+const two=await expect(req('pinUnlock',{pin}));
+assert.equal(one.vault,two.vault);
+await expect(req('pull',{},one.session),401);
+const t=Date.now;
+try{
+ Date.now=()=>two.expires-2;
+ await expect(req('pull',{},two.session));
+ Date.now=()=>two.expires;
+ await expect(req('pull',{},two.session),401);
+}finally{Date.now=t}
+for(let i=0;i<5;i++)await expect(req('pinUnlock',{pin:'900135'}),i===4?401:403);
+await expect(req('pinUnlock',{pin}),401);
+const three=await pair();assert.equal(one.vault,three.vault);
+await expect(req('ownerLock',{},three.session));await expect(req('pull',{},three.session),401);
+const four=await expect(req('pinUnlock',{pin}));await expect(req('alive',{},four.session));
+env.DESK_OWNER_PASSWORD=rand();await expect(req('alive',{},four.session),401);
+await expect(req('pinUnlock',{pin}),401);
+console.log('PASS pairing, email replay, other PC, wrong PIN, rotation, lock and absolute 2-hour expiry');
+env.DESK_OWNER_PASSWORD=password;
+const recovered=await expect(req('pinUnlock',{pin}));
+await expect(req('forgetDevice',{},recovered.session));
+await expect(req('alive',{},recovered.session),401);
+await expect(req('pinUnlock',{pin}),401);
+const again=await pair();
+assert.equal(again.vault,one.vault);
+db.exec("CREATE TABLE office_notes (id TEXT PRIMARY KEY,note TEXT,updated INTEGER);");
+db.prepare('INSERT INTO requests VALUES(?,?,?,?)').run('AI-OLD','sample-old',JSON.stringify({status:'Reviewing'}),'');
+db.prepare('INSERT INTO office_notes VALUES(?,?,?)').run('AI-OLD','A carried note',42);
+const notes=await expect(req('priorNotes7',{after:0},again.session));
+assert.equal(notes.items[0].note,'A carried note');
+assert.equal((await expect(req('priorNotes7',{after:notes.items[0].pos},again.session))).items.length,0);
+console.log('PASS unpair and restore of authorised vault key and previous office notes');

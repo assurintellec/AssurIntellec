@@ -29,6 +29,7 @@ export async function testEnvironment(){
  async function api(op,data={},opt={}){
   const headers={'Content-Type':'application/json',Origin:site,Cookie:opt.cookie||'','CF-Connecting-IP':opt.ip||'127.0.0.1'};
   if(opt.office)headers.Authorization='Desk '+opt.office;   if(opt.key)headers.Authorization='Bearer '+opt.key;
+  if(opt.device){headers.Authorization='Owner7 '+(opt.token||'start');headers['X-Desk-Device']=opt.device;}
   const req=new Request(site+'/api/desk/v1',{method:op?'POST':'GET',headers,body:op?JSON.stringify({op,data,challenge:opt.challenge??'mock'}):undefined});
   const res=await handleDesk(req,env);
   return {status:res.status,cookie:res.headers.get('set-cookie'),out:res.headers.get('content-type').startsWith('image/')?await res.text():await res.json()};
