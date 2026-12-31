@@ -30,7 +30,7 @@ async function handle(request,env){
  async function record(id){const row=await sql('SELECT data FROM requests WHERE id=?',id).first();need(row,'Register this contact first.');return parse(row.data)}
  async function pair(id){const row=await sql('SELECT * FROM agreements WHERE id=?',id).first();return row?{...parse(row.data),state:row.state}:null}
  const get=request.method==='GET';
- need(get||(request.method==='POST'&&(owner||reader||request.headers.get('origin')===home)&&/^application\/json\b/i.test(request.headers.get('content-type')||'')),'Use the official website.');
+ need(get||(request.method==='POST'&&(owner||reader||request.headers.get('origin')===home||modern&&android72(request))&&/^application\/json\b/i.test(request.headers.get('content-type')||'')),'Use the official website.');
  need(Number(request.headers.get('content-length')||0)<=14100000);
  let p={};if(!get){
   const raw=await request.text();need(raw.length<14100000);p=parse(raw);
@@ -215,6 +215,16 @@ async function handle(request,env){
  }
  return json({ok:false,error:'Unavailable action.'},403)
 }
+const apkOrigin='https://appassets.androidplatform.net';
+function android72(req){return req.headers.get('Origin')===apkOrigin&&req.headers.get('X-Desk-Platform')==='android'}
 export async function handleDesk(req,env){
- try{return await handle(req,env)}catch(e){return json({ok:false,error:e.safe?e.message:'Could not confirm this operation. Refresh before trying again.'},e.safe?400:503)}
+ const fromApp=req.headers.get('Origin')===apkOrigin;
+ const headers={'Access-Control-Allow-Origin':apkOrigin,'Access-Control-Allow-Headers':'Authorization, Content-Type, X-Desk-Device, X-Desk-Platform, X-Requested-With, Cache-Control, Pragma','Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Max-Age':'600','Vary':'Origin','Cache-Control':'no-store'};
+ if(fromApp&&req.method==='OPTIONS')return new Response(null,{status:204,headers});
+ if(fromApp&&(!android72(req)||req.method!=='POST'||!req.headers.get('Authorization')?.startsWith('Owner7 '))||!fromApp&&req.headers.has('X-Desk-Platform'))return json({ok:false,error:'Use your installed Owner Desk.'},403);
+ let result;
+ try{result=await handle(req,env)}catch(e){result=json({ok:false,error:e.safe?e.message:'Could not confirm this operation. Refresh before trying again.'},e.safe?400:503)}
+ if(!fromApp)return result;
+ const h=new Headers(result.headers);for(const [k,v] of Object.entries(headers))h.set(k,v);
+ h.delete('Set-Cookie');return new Response(result.body,{status:result.status,headers:h})
 }

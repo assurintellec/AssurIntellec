@@ -1,4 +1,5 @@
-// The desktop sends a per-Windows-user random device proof over TLS.
+// Phone and Windows have independent device IDs, vaults, OTP challenges and sessions.
+import {shared72} from './shared72.mjs';
 // Keep enrolment, lockouts and the hard two-hour deadline authoritative in D1.
 import {prepareStorage} from './accounts.mjs';
 const schema=[
@@ -10,6 +11,9 @@ const hex=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
 const encoder=new TextEncoder();
 const allowed=['pull','register','settings','send','dispatch','retry','terms','share','cv','checkmail','download','assign','removeFile'];
 export async function owner7({request,env,db,sql,digest,uid,need,email,json,op,d,directory,text}){
+ const phone=request.headers.get('X-Desk-Platform')==='android';
+ const original=sql;
+ if(phone)sql=(query,...args)=>original(query.replace(/desk7_(device|code)\b/g,'desk72_phone_$1'),...args);
  const reject=(error,code=403)=>json({ok:false,error},code);
  const password=env.DESK_OWNER_PASSWORD, address=env.DESK_OWNER_EMAIL;
  if(!password||password.length<16||password.length>128||password!==password.trim()||[env.DESK_MASTER,env.DESK_OWNER_KEY,env.DESK_DIRECTORY_KEY,env.DESK_FILE_KEY].includes(password))return reject('Set DESK_OWNER_PASSWORD to a separate 16–128 character Worker secret.');
@@ -17,10 +21,10 @@ export async function owner7({request,env,db,sql,digest,uid,need,email,json,op,d
  const device=request.headers.get('X-Desk-Device'), token=request.headers.get('Authorization').slice(7);
  if(!hex(device)||!(token==='start'||hex(token)))return reject('Use the installed Owner Desk 7.');
  const addr=email(address), now=Date.now(), stamp=new Date(now).toISOString();
- const audit=a=>sql('INSERT INTO desk7_log(activity,stamp) VALUES(?,?)',a,stamp);
+ const audit=a=>sql('INSERT INTO desk7_log(activity,stamp) VALUES(?,?)',phone?'Android · '+a:a,stamp);
  const mac=await crypto.subtle.importKey('raw',encoder.encode(env.DESK_MASTER),{name:'HMAC',hash:'SHA-256'},false,['sign']);
  async function proof(...items){
-  const bytes=await crypto.subtle.sign('HMAC',mac,encoder.encode(JSON.stringify(['owner7',addr,password,device,...items])));
+  const bytes=await crypto.subtle.sign('HMAC',mac,encoder.encode(JSON.stringify([phone?'owner72phone':'owner7',addr,password,device,...items])));
   return Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
  }
  const dev=await proof('enrolled'),ticket=()=>uid()+uid();
@@ -36,7 +40,7 @@ export async function owner7({request,env,db,sql,digest,uid,need,email,json,op,d
  }
  if(op==='deviceStatus'){
   const match=await sql('SELECT fails FROM desk7_device WHERE device=?',dev).first();
-  return json({ok:true,paired:!!match&&match.fails<5,disabled:!!match&&match.fails>=5});
+  return json({ok:true,platform:phone?'android':'windows',paired:!!match&&match.fails<5,disabled:!!match&&match.fails>=5});
  }
  if(op==='pairStart'){
   await rate('password|'+(request.headers.get('CF-Connecting-IP')||'local'),8,600000);
@@ -50,9 +54,9 @@ export async function owner7({request,env,db,sql,digest,uid,need,email,json,op,d
   let ok=false;
   try{
    const res=await env.DESK_MAIL.fetch('https://mail.internal/send',{method:'POST',headers:{Authorization:'Bearer '+env.EMAIL_WORKER_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({
-    to:addr,replyTo:addr,fromName:'AssurIntellec',subject:'AssurIntellec | Authorise Owner Desk 7',
-    body:'Your Owner Desk code is '+code+'. It expires in five minutes. Use this only to pair your own PC or replace your MPIN. If unexpected, change your owner password in Cloudflare.',
-    html:'<p>Authorise your Windows PC or replace its MPIN.</p><h2>'+code+'</h2><p>Valid for five minutes. Never share this code. If unexpected, change your owner password in Cloudflare.</p>'})});
+    to:addr,replyTo:addr,fromName:'AssurIntellec',subject:phone?'AssurIntellec | Authorise Android Owner Desk':'AssurIntellec | Authorise Owner Desk 7',
+    body:'Your Owner Desk code is '+code+'. It expires in five minutes. Use this only to pair your own device or replace its MPIN. If unexpected, change your owner password in Cloudflare.',
+    html:'<p>Authorise your '+(phone?'Android phone':'Windows PC')+' or replace its MPIN.</p><h2>'+code+'</h2><p>Valid for five minutes. Never share this code. If unexpected, change your owner password in Cloudflare.</p>'})});
    ok=res.ok&&(await res.json()).success;
   }catch{}
   if(!ok){await sql('DELETE FROM desk7_code WHERE challenge=?',c).run();return reject('Owner code delivery failed. Check DESK_MAIL and your private inbox.',503)}
@@ -73,10 +77,10 @@ export async function owner7({request,env,db,sql,digest,uid,need,email,json,op,d
     sql('INSERT INTO desk7_device SELECT 1,?,?,0,?,?,? WHERE changes()=1 ON CONFLICT(id) DO UPDATE SET device=excluded.device, proof=excluded.proof, fails=0, session=excluded.session, expires=excluded.expires',dev,pin,sid,expires,ticket())
    ]);
    if(batch[1].meta.changes!==1)return reject('This code was already used. Start again.',401);
-   await audit('PC authorised and MPIN set').run();
+   await audit(phone?'Phone authorised and MPIN set':'PC authorised and MPIN set').run();
   }else{
    const row=await sql("UPDATE desk7_device SET fails=CASE WHEN proof=? THEN 0 ELSE fails+1 END, session=CASE WHEN proof=? THEN ? WHEN fails>=4 THEN '' ELSE session END, expires=CASE WHEN proof=? THEN ? WHEN fails>=4 THEN 0 ELSE expires END WHERE device=? AND fails<5 RETURNING session, fails",pin,pin,sid,pin,expires,dev).first();
-   if(!row||row.fails>=5)return reject('Enrol this PC again with your password and email code.',401);
+   if(!row||row.fails>=5)return reject('Enrol this device again with your password and email code.',401);
    if(row.session!==sid){await audit('Incorrect MPIN').run();return reject('Incorrect MPIN. '+(5-row.fails)+' attempts remaining.')}
    await audit('Unlocked with MPIN').run();
   }
@@ -93,9 +97,16 @@ export async function owner7({request,env,db,sql,digest,uid,need,email,json,op,d
  if(!valid||!hex(token))return reject('Session ended. Unlock with your MPIN.',401);
  if(op==='ownerLock'||op==='forgetDevice'){
   await sql("UPDATE desk7_device SET session='',expires=0,fails=CASE WHEN ?=1 THEN 5 ELSE fails END WHERE device=? AND session=?",op==='forgetDevice'?1:0,dev,sid).run();
-  await audit(op==='forgetDevice'?'PC unpaired':'Desk locked').run();
+  await audit(op==='forgetDevice'?'Device unpaired':'Desk locked').run();
   return json({ok:true});
  }
+ if(op==='blockOther72'){
+  const peer=phone?'desk7_':'desk72_phone_';
+  const writes=schema.slice(0,2).map(q=>original(q.replace('desk7_',peer)));
+  await db.batch(writes);await db.batch([original("UPDATE "+peer+"device SET fails=5,session='',expires=0 WHERE id=1"),original("DELETE FROM "+peer+"code"),audit(phone?'Windows unpaired remotely':'Android unpaired remotely')]);
+  return json({ok:true})
+ }
+ if(op?.startsWith?.('share72'))return shared72({op,d,sql,db,uid,json,need,phone,now,audit});
  if(op==='priorNotes7'){
   need(Number.isSafeInteger(d.after)&&d.after>=0);
   if(!await sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='office_notes'").first())return json({ok:true,items:[]});
