@@ -439,7 +439,11 @@ async function start(){
  
  const old=$('services').onclick;let loaded=false;
  $('services').onclick=()=>{old();if(!loaded){challengeBox('#verification');loaded=true}};
- if(form||query.has('group'))$('services').click()
+ if(form||query.has('group'))$('services').click();
+ const requested=query.get('service'),division=cfg.groups.find(g=>g.id===query.get('group'));
+ if(mode==='consult'&&requested&&division?.services.includes(requested)){
+  fields.group.value=division.title;fillServices();fields.service.value=requested;dealFields()
+ }
 }
 window.addEventListener("hashchange",()=>{if(location.hash)location.reload()});
 start().catch(e=>{$('notice').hidden=true;error(e);});

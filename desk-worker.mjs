@@ -1,3 +1,4 @@
+import {office} from './office.mjs';
 import {directory} from './desk-directory.mjs';
 import {accounts,tables} from './accounts.mjs';
 import catalog from './desk-catalog.mjs';
@@ -17,10 +18,11 @@ const ddl=[...tables,
 'CREATE TABLE IF NOT EXISTS agreements (id TEXT PRIMARY KEY, state TEXT, data TEXT, stamp TEXT)'
 ];
 async function handle(request,env){
- const db=env.DESK_DB,admin=request.headers.get('authorization'), owner=!!admin&&!!env.DESK_MASTER&&env.DESK_MASTER.length===64&&admin==='Bearer '+env.DESK_MASTER;
- const reader=!!admin&&/^[a-f0-9]{64}$/i.test(env.DESK_DIRECTORY_KEY||'')&&env.DESK_DIRECTORY_KEY!==env.DESK_MASTER&&admin==='Bearer '+env.DESK_DIRECTORY_KEY;
+ const db=env.DESK_DB,admin=request.headers.get('authorization'); let owner=!!admin&&!!env.DESK_MASTER&&env.DESK_MASTER.length===64&&admin==='Bearer '+env.DESK_MASTER;
+ const officeAuth=!!admin&&admin.startsWith('Desk ');
+ const reader=env.DESK_LEGACY_DIRECTORY==='enabled'&&!!admin&&/^[a-f0-9]{64}$/i.test(env.DESK_DIRECTORY_KEY||'')&&env.DESK_DIRECTORY_KEY!==env.DESK_MASTER&&admin==='Bearer '+env.DESK_DIRECTORY_KEY;
  if(!db||!env.DESK_MASTER||!env.DESK_SITE_KEY||!env.DESK_TURNSTILE_SECRET||!env.DESK_MAIL||!env.EMAIL_WORKER_TOKEN)return json({ok:false,error:'Website connector is not configured. Check the D1, mail Worker and four variables.'},503);
- if(new URL(request.url).origin!==home||admin&&!owner&&!reader)return json({ok:false,error:'Check the site address and master connection key.'},403);
+ if(new URL(request.url).origin!==home||admin&&!owner&&!reader&&!officeAuth)return json({ok:false,error:'Check the site address and master connection key.'},403);
  const sql=(s,...args)=>args.length?db.prepare(s).bind(...args):db.prepare(s);
  const event=(kind,obj)=>sql('INSERT INTO events(kind,item) VALUES (?,?)',kind,toJSON(obj));
  async function record(id){const row=await sql('SELECT data FROM requests WHERE id=?',id).first();need(row,'Register this contact first.');return parse(row.data)}
@@ -33,6 +35,12 @@ async function handle(request,env){
  }
  const {op,data:d}=p;
  if(!get)need(d&&typeof d==='object'&&!Array.isArray(d));
+ if(officeAuth){
+  if(get)return json({ok:false,error:'Use a POST request.'},403);
+  const result=await office({request,env,db,sql,digest,uid,need,text,email,json,op,d,directory});
+  if(result)return result;
+  owner=true;
+ }
  if(reader){
   if(get||!['clientList','clientDetail','clientMap'].includes(op))return json({ok:false,error:'Read-only access.'},403);
   return directory({op,d,sql,need,text,json,env,digest,request})

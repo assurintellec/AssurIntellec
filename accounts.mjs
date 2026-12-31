@@ -49,7 +49,7 @@ function canonicalIndex(sql){
  return String(sql).replace(/\bIF\s+NOT\s+EXISTS\s+/i,'').replace(/'(?:''|[^'])*'|[^']+/g,
   part=>part.startsWith("'")?part:part.replace(/\s+/g,'').toLowerCase()).replace(/;$/,'')
 }
-async function prepareStorage(db,registration=false){
+export async function prepareStorage(db,registration=false){
  const {results}=await db.prepare(catalogQuery).all();
  const found=new Map(results.map(row=>[row.name,row]));
  for(const name of ['accounts','credentials']){

@@ -37,6 +37,22 @@ export default {
       if (new URL(request.url).pathname === '/api/visitor-analytics') {
         return handleAnalyticsRequest(request, env);
       }
+      if (pathname === '/apps' || pathname === '/apps/') {
+        const target = new URL(request.url);
+        target.pathname = '/apps/index.html';
+        return Response.redirect(target, 302);
+      }
+      if (pathname.startsWith('/apps/')) {
+        const response = await env.ASSETS.fetch(request);
+        const headers = new Headers(response.headers);
+        headers.set('X-Content-Type-Options', 'nosniff');
+        headers.set('X-Frame-Options', 'DENY');
+        headers.set('Referrer-Policy', 'no-referrer');
+        headers.set('Permissions-Policy', 'geolocation=(), camera=(), microphone=()');
+        headers.set('Cache-Control', 'no-cache');
+        if (response.ok && pathname === '/apps/client.webmanifest') headers.set('Content-Type', 'application/manifest+json');
+        return new Response(response.body, {status:response.status,headers});
+      }
       if (pathname === '/desk' || pathname === '/desk/') {
         const target=new URL(request.url);target.pathname='/desk/index.html';
         return Response.redirect(target,302);

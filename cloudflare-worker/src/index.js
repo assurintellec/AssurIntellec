@@ -63,11 +63,15 @@ function sanitizeMimeType(value) {
 function normalizeInlineImages(items) {
   if (items == null) return [];
   if (!Array.isArray(items) || items.length > 9) throw new Error('Invalid inline images.');
+  // Current brand artwork reaches 12,856 characters for a single PNG.
+  // Keep the original combined ceiling of nine 12,000-character images.
+  let totalEncoded = 0;
   const seen = new Set();
   return items.map(item => {
     const cid = String(item?.cid || '');
     const encoded = String(item?.base64 || '');
-    if (!/^assur_social_(instagram|facebook|linkedin|youtube|whatsapp_channel|telegram|threads|x|google)$/.test(cid) || seen.has(cid) || item.contentType !== 'image/png' || encoded.length > 12000 || !/^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(encoded) || encoded.length % 4 !== 0) throw new Error('Invalid inline image data.');
+    totalEncoded += encoded.length;
+    if (!/^assur_social_(instagram|facebook|linkedin|youtube|whatsapp_channel|telegram|threads|x|google)$/.test(cid) || seen.has(cid) || item.contentType !== 'image/png' || encoded.length > 13000 || totalEncoded > 108000 || !/^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(encoded) || encoded.length % 4 !== 0) throw new Error('Invalid inline image data.');
     seen.add(cid);
     return { cid, filename: cid + '.png', contentType: 'image/png', bodyBase64: (encoded.match(/.{1,76}/g) || []).join('\r\n') };
   });

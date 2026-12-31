@@ -15,7 +15,7 @@ export async function testEnvironment(){
   try{const results=writes.map(stmt=>stmt.run());db.exec('COMMIT');return results}
   catch(e){db.exec('ROLLBACK');throw e}
  }};
- const mails=[],env={DESK_DB:database,DESK_MASTER:randomBytes(32).toString('hex'),DESK_DIRECTORY_KEY:randomBytes(32).toString('hex'),
+ const mails=[],env={DESK_LEGACY_DIRECTORY:"enabled",DESK_DB:database,DESK_MASTER:randomBytes(32).toString('hex'),DESK_DIRECTORY_KEY:randomBytes(32).toString('hex'),
    DESK_SITE_KEY:'test',DESK_TURNSTILE_SECRET:'local',EMAIL_WORKER_TOKEN:'local',WA_BUSINESS_PHONE:'917600666436',
    WA_APP_SECRET:'local-test-only',WA_WEBHOOK_VERIFY_TOKEN:'test',DESK_MAIL:{
     async fetch(url,init){if(url.endsWith('health'))return Response.json({ok:true});mails.push(JSON.parse(init.body));return Response.json({success:true})}
@@ -28,7 +28,7 @@ export async function testEnvironment(){
  };
  async function api(op,data={},opt={}){
   const headers={'Content-Type':'application/json',Origin:site,Cookie:opt.cookie||'','CF-Connecting-IP':opt.ip||'127.0.0.1'};
-  if(opt.key)headers.Authorization='Bearer '+opt.key;
+  if(opt.office)headers.Authorization='Desk '+opt.office;   if(opt.key)headers.Authorization='Bearer '+opt.key;
   const req=new Request(site+'/api/desk/v1',{method:op?'POST':'GET',headers,body:op?JSON.stringify({op,data,challenge:opt.challenge??'mock'}):undefined});
   const res=await handleDesk(req,env);
   return {status:res.status,cookie:res.headers.get('set-cookie'),out:res.headers.get('content-type').startsWith('image/')?await res.text():await res.json()};
