@@ -15,6 +15,11 @@ export default {
   },
   async fetch(request, env) {
     const pathname = new URL(request.url).pathname;
+    // Keep the desk on the origin used by cookies, OTP URLs and Turnstile.
+    if (/^\/desk(?:\/|$)/.test(pathname) && ['GET','HEAD'].includes(request.method) && new URL(request.url).hostname === 'assurintellec.in') {
+      const target=new URL(request.url);target.protocol='https:';target.host='www.assurintellec.in';
+      return Response.redirect(target.toString(),302);
+    }
     if (pathname === '/api/desk/engage') return handleEngageWebhook(request, env);
     if (pathname === '/api/desk/whatsapp') return handleWhatsAppWebhook(request, env);
     const enabled =

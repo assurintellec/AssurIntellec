@@ -1,3 +1,4 @@
+import {home73,portal73,policy73,readFile73,put73,release73,bytes73,base73} from './vault73.mjs';
 import {passwordProblem} from './desk/password-policy.js';
 import {expireDeskData,additions,already,conflictSQL,inProgress,mobile,position,mailKey,confirmMobile,notifyActivation} from './desk-identity.mjs';
 // Version 5.2. Client authentication, mobile challenge and document access stay on the same origin.
@@ -527,42 +528,47 @@ export async function accounts(o){
     const ended=await sql('DELETE FROM sessions WHERE token=? RETURNING client,expires',await digest(session)).first();
     if(ended&&ended.expires>stamp)await security(ended.client,'logout').run()
    }return result({})}
+ const reply73=await portal73(o,current,obtain);if(reply73)return reply73;
  if(['consult','apply','hire'].includes(op)&&!owner)return {user:await current()};
  if(op==='sessionStatus'&&!owner)return json({ok:true,client:(await current()).id});
  if(op==='me'&&!owner){
   const profile=await current(),papers=(await sql('SELECT data FROM papers WHERE client=? ORDER BY rowid DESC',profile.id).all()).results.map(r=>JSON.parse(r.data)).filter(r=>r.status!=='Removed');
   const requests=(await sql("SELECT id,json_extract(data,'$.service') AS service,json_extract(data,'$.created') AS created FROM requests WHERE json_extract(data,'$.clientId')=? ORDER BY rowid DESC LIMIT 100",profile.id).all()).results;
   const {expires}=await sql('SELECT expires FROM sessions WHERE token=?',await digest(session)).first();
-  return json({ok:true,profile,papers,requests,sessionExpires:expires,storage:ready,ids:cfg.ids==='Yes'})
+  return json({ok:true,profile,papers,requests,...await home73(sql,profile.id),sessionExpires:expires,storage:ready,paused:env.DESK_UPLOAD_PAUSE==='ON',ids:cfg.ids==='Yes'})
  }
- if(!['assign','upload','download','removeFile'].includes(op))return null;
+ if(!['publishFile73','assign','upload','download','removeFile'].includes(op))return null;
  need(ready,'Document storage is unavailable. Contact the administrator.');
  const aid=owner?null:await current();
  let item=null;
- if(op!=='assign'&&!(op==='upload'&&['Masked Aadhaar','ID card'].includes(d.kind))){
-  const row=await sql('SELECT data FROM papers WHERE id=?',text(d.id,80,true)).first();
+ if(op!=='publishFile73'&&op!=='assign'&&!(op==='upload'&&['Document','Masked Aadhaar','ID card'].includes(d.kind))){
+  const row=await sql('SELECT data,client FROM papers WHERE id=?',text(d.id,80,true)).first();
   need(row,'File unavailable.');item=JSON.parse(row.data);
-  need(item.status!=='Removed'&&(owner||item.clientId===aid.id),'File unavailable.')
+  need(item.id===d.id&&row.client===item.clientId&&item.status!=='Removed'&&(owner||item.clientId===aid.id),'File unavailable.')
  }
- const raw=new Uint8Array(env.DESK_FILE_KEY.match(/../g).map(v=>parseInt(v,16)));
- const aes=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);
- const ad=x=>encode.encode(x.clientId+'/'+x.id);
  if(op==='download'){
-  const file=await env.DESK_FILES.get('private/'+item.id);need(file,'File unavailable.');
-  const b=new Uint8Array(await file.arrayBuffer());
-  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:b.subarray(0,12),additionalData:ad(item)},aes,b.subarray(12));
-  return json({ok:true,bytes:to64(new Uint8Array(plain)),ext:item.ext})
+  return json({ok:true,bytes:base73(await readFile73(o,item)),ext:item.ext})
  }
  if(op==='removeFile'){
-  need(owner||item.kind!=='Form','Only the administrator can withdraw a form.');
-  await env.DESK_FILES.delete('private/'+item.id);
+  need(owner||['Document','Return','Masked Aadhaar','ID card'].includes(item.kind),'Only the office may withdraw this document.');
+  need(item.kind!=='CV','Use the retention procedure for linked CVs.');
   item.status='Removed';item.removed=now();
-  await db.batch([sql('UPDATE papers SET data=? WHERE id=?',JSON.stringify(item),item.id),event('paper',item)]);
+  const changes=await db.batch([sql("UPDATE papers SET data=? WHERE id=? AND json_extract(data,'$.status')!='Removed'",JSON.stringify(item),item.id),event('paper',item)]);
+  if(changes[0].meta.changes){
+   await env.DESK_FILES.delete('private/'+item.id);
+   await release73(sql,Number(item.size)+28)
+  }
   return json({ok:true})
  }
  const m={id:uid(),created:now(),status:'Available',name:'',kind:'',limit:'1',types:'pdf,jpg,png'};
  let profile;
- if(op==='assign'){
+ if(op==='publishFile73'){
+  need(owner&&['Invoice','Quotation','Payment receipt','Office document'].includes(d.kind),'Choose a publication type.');
+  profile=await obtain(d.clientId);need(profile,'Verify the account first.');
+  m.kind=d.kind;m.name=text(d.name,90,true);m.limit='10';m.types='pdf';
+  need(/^[a-f0-9]{32}$/.test(d.id),'Invalid document reference.');m.id=d.id;
+  need(!(await sql('SELECT id FROM papers WHERE id=?',m.id).first()),'This file has already been published.');
+ }else if(op==='assign'){
   need(owner&&/^[a-f0-9]{32}$/.test(d.id));profile=await obtain(d.clientId);need(profile,'Verify the account first.');
   m.id=d.id;m.name=text(d.name,90,true);m.kind='Form';m.types=text(d.types,50,true);m.limit=text(d.limit,3,true);
   need(m.types.split(',').every(t=>files.includes(t))&&/^([1-9]|10)$/.test(m.limit));
@@ -570,25 +576,28 @@ export async function accounts(o){
  }else{
   need(!owner&&d.consent===true,'Confirm the file belongs to you.');
   profile=aid;
+  const policy=await policy73(sql,aid.id);
+  need(!policy.blocked,'Uploads are disabled for this account. Contact the office.');
   if(item){
    need(item.kind==='Form');m.parent=item.id;m.name=item.name;m.kind='Return';m.limit=item.limit;m.types=item.types
+  }else if(d.kind==='Document'){
+   need(policy.enabled,'Ask the office to enable document uploads first.');
+   m.kind='Document';m.name=text(d.name,120,true);m.limit=String(policy.mb)
   }else{need(cfg.ids==='Yes');m.kind=d.kind;m.name=m.kind}
-  const count=await sql("SELECT COUNT(*) AS n FROM papers WHERE client=? AND kind!='Form' AND json_extract(data,'$.status')!='Removed'",profile.id).first();
+  if(policy.enabled)m.limit=String(Math.min(policy.mb,+m.limit));
+  const count=await sql("SELECT COUNT(*) AS n FROM papers WHERE client=? AND kind IN ('Document','Return','Masked Aadhaar','ID card') AND json_extract(data,'$.status')!='Removed'",profile.id).first();
   need(count.n<50,'Contact the office to review your existing uploads first.')
  }
  m.clientId=profile.id;m.ext=text(d.ext,5,true);
  const cap=m.kind==='Form'?10:Number(m.limit);
  need((m.kind==='Form'?['pdf']:m.types.split(',')).includes(m.ext)&&typeof d.bytes==='string'&&d.bytes.length<=Math.ceil(cap*MB/3)*4,'Check file type and size.');
- const b=from64(d.bytes);
+ const b=bytes73(d.bytes);
  need(b.length>8&&b.length<=cap*MB&&fileType(b)===m.ext,'Check the file contents, format or size.');
  m.size=String(b.length);
- const iv=crypto.getRandomValues(new Uint8Array(12)),encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:ad(m)},aes,b);
- const pack=new Uint8Array(12+encrypted.byteLength);pack.set(iv);pack.set(new Uint8Array(encrypted),12);
- const stored=await env.DESK_FILES.put('private/'+m.id,pack,{onlyIf:{etagDoesNotMatch:'*'}});
- need(stored,'This file already exists. Sync before trying again.');
- await db.batch([sql('INSERT INTO papers VALUES(?,?,?,?)',m.id,m.clientId,m.kind,JSON.stringify(m)),event('paper',m)]);
+ await put73(o,m,b);
+ if(op==='publishFile73')return json({ok:true,id:m.id});
  const out=m.kind==='Form';
- await deliver({id:'file_'+m.id,ref:m.clientId,contact:out?profile.email:cfg.owner,subject:out?'AssurIntellec | New form available':'Client upload received · '+m.clientId,body:out?'Your personalised form is ready. Sign in and open My documents to download it.\n'+url:'A new upload is available in the client profile. Review it in Consulting Desk.'},'owner');
+ try{await deliver({id:'file_'+m.id,ref:m.clientId,contact:out?profile.email:cfg.owner,subject:out?'AssurIntellec | New form available':'Client upload received · '+m.clientId,body:out?'Your personalised form is ready. Sign in and open My documents to download it.\n'+url:'A new upload is available in the client profile. Review it in Consulting Desk.'},'owner')}catch{}
  return json({ok:true,id:m.id})
 }
 

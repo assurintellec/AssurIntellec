@@ -1,3 +1,4 @@
+import {ownerOps73} from "./vault73.mjs";
 // Phone and Windows have independent device IDs, vaults, OTP challenges and sessions.
 import {shared72} from './shared72.mjs';
 // Keep enrolment, lockouts and the hard two-hour deadline authoritative in D1.
@@ -9,7 +10,7 @@ const schema=[
 ];
 const hex=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
 const encoder=new TextEncoder();
-const allowed=['pull','register','settings','send','dispatch','retry','terms','share','cv','checkmail','download','assign','removeFile'];
+const allowed=[...ownerOps73,'pull','register','settings','send','dispatch','retry','terms','share','cv','checkmail','download','assign','removeFile'];
 export async function owner7({request,env,db,sql,digest,uid,need,email,json,op,d,directory,text}){
  const phone=request.headers.get('X-Desk-Platform')==='android';
  const original=sql;

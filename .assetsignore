@@ -34,3 +34,14 @@
 /owner7.mjs
 
 /shared72.mjs
+/vault73.mjs
+/.wrangler/**
+/.dev.vars*
+/.env*
+/node_modules/**
+/.git/**
+/*.sql
+/*.zip
+/*.apk
+/*.exe
+/*.aib

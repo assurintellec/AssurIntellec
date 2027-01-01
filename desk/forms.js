@@ -48,6 +48,7 @@ function switchTo(kind){
    box.hidden=box.classList.contains('business')?kind==='apply':box.classList.contains('talent')?consult:!box.classList.contains(({apply:'applying',hire:'hiring',consult:'consulting'})[kind]);
    box.querySelector('input,select').disabled=box.hidden;
  }
+ if(noUpload73){fields.file.disabled=true;fields.file.closest('label').hidden=true;fields.file.value=''}
  fields.company.required=hire;
  fields.consent.checked=false;
  if(consult){
@@ -91,7 +92,7 @@ reg.onsubmit=async e=>{
   buttons.forEach(b=>b.disabled=true);
   const data=Object.fromEntries(new FormData(reg));delete data.file;delete data['cf-turnstile-response'];
   data.requestId=id;data.consent=fields.consent.checked;data.authorised=fields.authorised.checked;data.version=cfg.version;
-  if(mode==='apply')data.cv=await pdf(fields.file.files[0]);
+  if(mode==='apply'&&!noUpload73)data.cv=await pdf(fields.file.files[0]);
   const result=await call(mode,data,challenge);
   finish(mode==='consult'?'Request received':mode==='hire'?'Vacancy received':'Application received','Save your reference '+result.receipt+'. Our team will review it. For changes or deletion, contact '+cfg.contact+'.');
   reg.reset();$('library').hidden=true;accountReturn();
@@ -376,23 +377,87 @@ function gate(){
 function chooser(kind,id,types,limit){
  return '<form class="upload" data-kind="'+safe(kind)+'" data-id="'+safe(id)+'" data-limit="'+limit+'"><label>'+safe(kind==='Return'?'Upload completed form':kind)+' · '+safe(types.toUpperCase())+' · '+limit+' MB per file<input type="file" required accept=".'+types.split(',').map(t=>t==='jpg'?'jpg,.jpeg':t).join(',.')+'"></label><label class="tick"><input type="checkbox" required>I am authorised to share this file for this request.'+(kind==='Masked Aadhaar'?' I have hidden the first eight digits.':'')+'</label><button>Upload</button></form>'
 }
+let section73='files',noUpload73=false,feedVersion73=0,master73;
+const amount73=n=>n<1048576?Math.ceil(n/1024)+' KB':(n/1048576).toFixed(1)+' MB';
+const label73=d=>safe(String(d||'').slice(0,10));
+const date73=iso=>safe(new Date(iso).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'}));
+const empty73=s=>'<p class="hint blank73">'+s+'</p>';
+const billKinds73=['Invoice','Quotation','Payment receipt'];
+function file73(m,data){
+ const access=data.policy,own=['Document','ID card','Masked Aadhaar','Return'].includes(m.kind);
+ return '<article class="card73"><div class="overline">'+safe(m.kind)+' · '+label73(m.created)+'</div><h3>'+safe(m.name)+'</h3><p class="hint">'+safe(m.ext.toUpperCase())+' · '+amount73(+m.size)+'</p>'+
+ (data.storage?'<div class="actions"><button data-get="'+safe(m.id)+'">Download</button>'+(own?'<button class="delete73" data-remove="'+safe(m.id)+'">Remove</button>':'')+'</div>'+
+ (m.kind==='Form'&&!access.blocked?chooser('Return',m.id,m.types,Math.min(+m.limit,access.enabled?access.mb:10)):''):'<p class="hint">Downloads are paused. Your file is still listed.</p>')+'</article>'
+}
+function tab73(name){
+ section73=name;
+ for(const a of $('library').querySelectorAll('[data-tab]'))a.setAttribute('aria-pressed',String(a.dataset.tab===name));
+ for(const a of $('library').querySelectorAll('[data-view]'))a.hidden=a.dataset.view!==name
+}
+function feed73(items){
+ const n=items.filter(x=>!x.seen).length;
+ $('inbox73').textContent='Inbox'+(n?' ('+n+')':'');
+ const status=$('alert73');
+ status.hidden=!n||section73==='messages';
+ $('new73').textContent=n+' unread message'+(n===1?'':'s');
+ const open=new Set(Array.from($('messages73').querySelectorAll('details[open]'),d=>d.dataset.mid));
+ $('messages73').innerHTML=items.map(x=>'<details class="letter73" data-mid="'+safe(x.id)+'" '+(open.has(x.id)?'open':'')+'><summary>'+(x.seen?'':'<span>New</span> ')+safe(x.title)+'<small>'+date73(x.created)+'</small></summary><p>'+safe(x.message)+'</p>'+(x.seen?'<small>Read '+date73(x.seen)+'</small>':'<button data-read="'+safe(x.id)+'">Mark as read</button>')+'</details>').join('')||empty73('Messages from AssurIntellec will appear here.');
+ $('docs').textContent='My documents'+(n?' · '+n+' unread':'');master73.messages=items
+}
+async function refresh73(){
+ const fresh=await call('me',{});
+ if(fresh.profile.id!==account.id){document.body.hidden=true;location.reload();return}
+ library(fresh)
+}
 function library(data){
- const p=$('library');p.hidden=false;
- p.innerHTML='<h2>My documents</h2>'+(data.storage?(data.papers.map(m=>'<article><div class="overline">'+safe(m.kind)+' · '+safe(m.created.slice(0,10))+'</div><h3>'+safe(m.name)+'</h3><button data-get="'+safe(m.id)+'">Download '+safe(m.ext.toUpperCase())+'</button> '+(m.kind==='Form'?chooser('Return',m.id,m.types,m.limit):'<button data-remove="'+safe(m.id)+'">Remove</button>')+'</article>').join('')||'<p class="hint">Forms assigned by your consultant will appear here.</p>')+(data.ids?'<details><summary>Optional identity documents</summary><p>Only upload if requested. Use a masked copy. Never upload an unmasked Aadhaar card.</p>'+['Masked Aadhaar','ID card'].map(x=>chooser(x,'','pdf,jpg,png',1)).join('')+'</details>':''):'<p>Document storage is currently unavailable.</p>')+'<h2>My requests</h2>'+ (data.requests.map(r=>'<article><b>'+safe(r.service)+'</b><p class="hint">'+safe(r.id+' · '+r.created.slice(0,10))+'</p></article>').join('')||'<p class="hint">No requests yet.</p>');
+ const p=$('library');feedVersion73++;master73=data;
+ const {policy,storage,papers,bills,legacy,requests}=data;
+ if(data.paused){policy.enabled=false;policy.blocked=true}
+ noUpload73=policy.blocked||!storage;
+ const finance=m=>billKinds73.includes(m.kind);
+ const uploads=storage&&policy.enabled?'<div class="send73"><h3>Upload a document</h3>'+chooser('Document','','pdf,jpg,png',policy.mb)+'</div>':empty73(!storage?'The office needs to reconnect private file storage. You can still read messages and issued billing records.':policy.blocked?'Uploads are paused for this account. You can still download your documents.':'Need to send a file? Ask the office to enable uploads for your client ID.');
+ const pdfs=papers.filter(finance);
+ p.innerHTML='<div id="alert73" role="status" hidden><strong id="new73"></strong><button data-tab="messages">Open inbox →</button></div>'+
+ '<div class="tabs73" aria-label="Client sections"><button data-tab="files">Documents</button><button data-tab="bills">Invoices &amp; receipts</button><button data-tab="messages" id="inbox73">Inbox</button><button data-tab="requests">Requests</button></div>'+
+ '<div class="refresh73"><span id="result73" role="status"></span><button data-refresh="yes">↻ Refresh</button></div>'+
+ '<section data-view="files"><h2>My documents</h2>'+uploads+
+ (papers.filter(m=>!finance(m)).map(m=>file73(m,data)).join('')||empty73('No documents here yet. Your invoices have their own tab.'))+
+ legacy.map(x=>'<article class="card73"><h3>CV · '+safe(x.id)+'</h3><button data-cv="'+safe(x.id)+'">Download PDF</button></article>').join('')+
+ (storage&&!policy.blocked&&data.ids?'<details><summary>Optional identity documents</summary><p>Upload only if requested. Hide the first eight digits on Aadhaar.</p>'+['Masked Aadhaar','ID card'].map(x=>chooser(x,'','pdf,jpg,png',1)).join('')+'</details>':'')+
+ '</section><section data-view="bills" hidden><h2>Invoices &amp; receipts</h2>'+pdfs.map(m=>file73(m,data)).join('')+
+ (bills.length?'<p class="hint">Issued records include quotations. Use your original email to respond to a quotation while it is valid.</p>':'')+
+ bills.map((x,i)=>'<details class="letter73"><summary>'+safe(x.subject.replace(/^AssurIntellec \| /,''))+'<small>'+label73(x.created)+'</small></summary><p>'+safe(x.body)+'</p><button data-print="'+i+'">Print / Save PDF</button></details>').join('')+
+ (!pdfs.length&&!bills.length?empty73('No billing records yet. Contact the office if an older invoice is missing.'):'')+
+ '</section><section data-view="messages" hidden><h2>Private inbox</h2><div id="messages73"></div></section>'+
+ '<section data-view="requests" hidden><h2>My requests</h2>'+ (requests.map(r=>'<article class="card73"><b>'+safe(r.service)+'</b><p class="hint">'+safe(r.id)+' · '+label73(r.created)+'</p></article>').join('')||empty73('No requests yet.'))+'</section>';
+ tab73(section73);feed73(data.messages);
  p.querySelectorAll('form.upload').forEach(f=>f.onsubmit=async e=>{
-  e.preventDefault();error(null);const file=f.querySelector('[type=file]').files[0],b=f.querySelector('button');b.disabled=true;
+  e.preventDefault();error(null);
+  const file=f.querySelector('[type=file]').files[0],b=f.querySelector('button');b.disabled=true;b.textContent='Uploading…';
   try{
-   if(file.size>Number(f.dataset.limit)*1048576)throw Error('The file is larger than the permitted size.');
+   if(!file||file.size>Number(f.dataset.limit)*1048576)throw Error('Choose a file no larger than '+f.dataset.limit+' MB.');
    const bytes=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.onerror=no;r.readAsDataURL(file)});
-   await call('upload',{id:f.dataset.id,kind:f.dataset.kind,bytes,ext:file.name.split('.').at(-1).toLowerCase().replace('jpeg','jpg'),consent:true});library(await call('me',{}))
-  }catch(ex){error(ex);b.disabled=false}
+   await call('upload',{id:f.dataset.id,name:file.name,kind:f.dataset.kind,bytes,ext:file.name.split('.').at(-1).toLowerCase().replace('jpeg','jpg'),consent:true});
+   f.reset();await refresh73();$('result73').textContent='Upload saved.'
+  }catch(ex){error(ex)}finally{b.disabled=false;b.textContent='Upload'}
  });
  p.onclick=async e=>{
-  const a=e.target.dataset;
+  const el=e.target.closest('button');if(!el||el.type==='submit'&&el.form)return;
+  const a=el.dataset;error(null);el.disabled=true;
   try{
-   if(a.get){const r=await call('download',{id:a.get}),u=URL.createObjectURL(new Blob([Uint8Array.from(atob(r.bytes),c=>c.charCodeAt(0))],{type:'application/octet-stream'})),link=document.createElement('a');link.href=u;link.download='AssurIntellec-'+a.get.slice(0,10)+'.'+r.ext;link.click();setTimeout(()=>URL.revokeObjectURL(u),20000)}
-   if(a.remove&&confirm('Remove this online upload? Any copy already saved by the office remains separate.')){await call('removeFile',{id:a.remove});library(await call('me',{}))}
-  }catch(ex){error(ex)}
+   if(a.tab){tab73(a.tab);feed73(data.messages)}
+   if(a.refresh){await refresh73();$('result73').textContent='Up to date.'}
+   if(a.read){const version=++feedVersion73,feed=await call('read73',{id:a.read});if(version===feedVersion73)feed73(feed.messages)}
+   if(a.print!=null){
+    const x=bills[+a.print],sheet=document.createElement('div');sheet.id='print73';sheet.textContent=x.subject+'\n'+x.created.slice(0,10)+'  ·  '+account.id+'\n\n'+x.body;
+    document.body.append(sheet);try{window.print()}finally{sheet.remove()}
+   }
+   if(a.get||a.cv){
+    const id=a.get||a.cv,r=await call(a.cv?'legacyCV73':'download',{id}),u=URL.createObjectURL(new Blob([Uint8Array.from(atob(r.bytes),c=>c.charCodeAt(0))],{type:'application/octet-stream'})),link=document.createElement('a');
+    link.href=u;link.download='AssurIntellec-'+id.slice(0,16)+'.'+r.ext;link.click();setTimeout(()=>URL.revokeObjectURL(u),20000)
+   }
+   if(a.remove&&confirm('Remove this upload from the portal? Copies already saved by the office are separate.')){await call('removeFile',{id:a.remove});await refresh73();$('result73').textContent='Upload removed.'}
+  }catch(ex){error(ex)}finally{el.disabled=false}
  }
 }
 async function start(){
@@ -426,9 +491,15 @@ async function start(){
   try{stop();await call(key==='out'?'logout':'logoutAll',{});updates?.postMessage('signed-out');document.body.hidden=true;leave()}
   catch(ex){$(key).disabled=false;error(Error('Sign-out was not confirmed. Check your connection and try again.'))}
  };
- $('docs').onclick=()=>{$('forms').hidden=true;$('library').hidden=false;intro('Your private','documents.','Sign out before leaving a shared device.',['Download a form','Complete the required fields','Upload your response'])};
+ $('docs').onclick=()=>{$('forms').hidden=true;$('library').hidden=false;intro('Your private','documents.','Sign out before leaving a shared device.',['Read messages from our team','Find invoices and receipts','Upload requested documents'])};
  $('services').onclick=()=>{$('forms').hidden=false;$('library').hidden=true;switchTo(mode||'consult')};
  library(data);$('docs').click();
+ setInterval(async()=>{
+  if(document.hidden||!master73)return;
+  const seq=feedVersion73;
+  try{const fresh=await call('feed73',{});if(seq===feedVersion73&&fresh.client===account.id){feed73(fresh.messages);const count=fresh.messages.filter(x=>!x.seen).length;$('docs').textContent='My documents'+(count?' · '+count+' unread':'')}}
+  catch(ex){if(ex.message.includes('sign in to your client')){document.body.hidden=true;leave()}}
+ },120000);
  if(!cfg.open){$('services').hidden=true;return}
  fields.area.add(new Option('Select department',''));for(const a of cfg.areas)fields.area.add(new Option(a,a));
  $('policy').textContent=cfg.notice;

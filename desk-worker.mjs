@@ -1,3 +1,4 @@
+import {schema73,policy73,cv73,storeCv73} from './vault73.mjs';
 import {owner7} from './owner7.mjs';
 import {office} from './office.mjs';
 import {directory} from './desk-directory.mjs';
@@ -11,7 +12,7 @@ function need(ok,message='Check the submitted details.'){if(!ok)throw Object.ass
 function text(s,len,required=false,multiline=false){const a=String(s??'').trim();need(a.length<=len&&(!required||a)&&!(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(a))&&(multiline||!/[\r\n]/.test(a)));return a}
 function email(x){const s=text(x,160,true).toLowerCase();need(/^[a-z0-9.!#$%&'*+/=?^_\x60{|}~-]+@[a-z0-9.-]+\.[a-z]{2,63}$/i.test(s),'Check the email address.');return s}
 async function digest(s){const a=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return Array.from(new Uint8Array(a),x=>x.toString(16).padStart(2,'0')).join('')}
-const ddl=[...tables,
+const ddl=[...tables,...schema73,
 'CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY, data TEXT NOT NULL)',
 'CREATE TABLE IF NOT EXISTS requests (id TEXT PRIMARY KEY, nonce TEXT UNIQUE, data TEXT NOT NULL, cv TEXT)',
 'CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, item TEXT)',
@@ -70,7 +71,7 @@ async function handle(request,env){
   return json({ok:true,events:rows.results.map(r=>({...r,item:parse(r.item)}))});
  }
  if(owner&&op==='cv'){
-  const r=await sql('SELECT cv FROM requests WHERE id=?',d.id).first();need(r?.cv);return json({ok:true,cv:r.cv});
+  return json({ok:true,cv:await cv73({env,sql,need},text(d.id,80,true))});
  }
  async function deliver(msg,kind='message',pairid='',retry=false){
   const secret=uid()+uid(),hash=await digest(secret),expires=kind==='terms'?days(cfg.days):kind==='quote'?new Date(Date.parse(msg.due+'T23:59:59+05:30')).toISOString():days(30);
@@ -119,7 +120,11 @@ async function handle(request,env){
   if(g.id==='1'&&g.services.slice(-3).includes(r.service)){
    for(const key of ['sector','region','budget','timeline','mandate'])r[key]=text(d[key],125);
   }
-  await db.batch([sql('INSERT INTO requests VALUES (?,?,?,?)',id,nonce,toJSON(r),cv),event('register',r)]);
+  const insert=pointer=>[sql('INSERT INTO requests VALUES (?,?,?,?)',id,nonce,toJSON(r),pointer),event('register',r)];
+  if(cv){
+   need(!(await policy73(sql,clientId)).blocked,'Uploads are disabled for this account. Submit without a CV or contact the office.');
+   await storeCv73({sql,db,env,need,event,uid},r,cv,insert)
+  }else await db.batch(insert(''));
   const ownerMail={id:id+'-owner',ref:id,contact:cfg.owner,subject:'New '+kind.toLowerCase()+' registration · '+id,body:[r.clientId,r.group,r.service,r.name,r.company,r.email,r.phone,'Open Consulting Desk to review the full request.'].filter(Boolean).join('\n')};
   const receipt={id:id+'-client',ref:id,contact:r.email,subject:'AssurIntellec | Request received · '+id,body:[cfg.thanks,owner&&!clientId?'Create a verified client account with this email to receive documents. '+url:'',r.group,r.service,r.clientId?'Client ID '+r.clientId:'','Your reference is '+id+'.'].join('\n\n')};
   await Promise.all([deliver(ownerMail,'owner'),deliver(receipt,'receipt')]);

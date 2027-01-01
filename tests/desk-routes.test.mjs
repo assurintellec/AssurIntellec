@@ -48,3 +48,6 @@ assert.equal((await api('phoneStatus',{pollToken:challenge.pollToken})).out.veri
 assert.equal(db.prepare("SELECT count(*) n FROM events WHERE kind='account'").get().n,1);
 await router.scheduled({},env);
 console.log('PASS bundled password service, route headers, simultaneous signups, signed Engage delivery and replay');
+
+const bare73=await router.fetch(new Request('https://assurintellec.in/desk/index.html?form=apply'),env);
+assert.equal(bare73.headers.get('location'),site+'/desk/index.html?form=apply');
